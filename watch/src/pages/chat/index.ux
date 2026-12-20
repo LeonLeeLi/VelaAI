@@ -1,0 +1,174 @@
+<template>
+  <div class="page">
+    <div class="top">
+      <div class="back" @click="back"><image class="arrow" src="/common/art/back.png"></image></div>
+      <div class="selector" @click="models">
+        <text class="model" style="max-width: {{modelWidth}}px">{{model}}</text>
+        <text class="effort" if="{{effort}}">· {{effort}}</text>
+        <image class="chevron" src="/common/art/next.png"></image>
+      </div>
+    </div>
+    <scroll id="content" class="thread" scroll-y="true">
+      <div class="welcome" if="{{!turns && !draft && !error}}">
+        <image class="mark" src="/common/art/mark.png"></image>
+        <text class="greeting">想问点什么？</text>
+        <text class="hint" @click="models">{{hint}}</text>
+      </div>
+      <div class="message" if="{{turns && !draft}}">
+        <div class="question"><text class="query">{{question}}</text></div>
+        <text if="{{busy}}" class="progress">正在思考…</text>
+        <text for="{{answer}}" class="reply">{{$item}}</text>
+      </div>
+      <div class="draft" if="{{draft}}" @click="edit">
+        <text class="tag">待发送 · 点击修改</text>
+        <text class="reply">{{draft}}</text>
+      </div>
+      <div class="issue" if="{{error}}">
+        <text class="warning">{{error}}</text>
+        <div class="retry" @click="recover"><text class="retry-text">{{recovery}}</text></div>
+      </div>
+      <div class="pager" if="{{turns > 1 && !draft}}">
+        <div class="turn" @click="previous"><text class="page-label">{{prevLabel}}</text></div>
+        <text class="count">{{position}} / {{turns}}</text>
+        <div class="turn" @click="next"><text class="page-label">{{nextLabel}}</text></div>
+      </div>
+      <div class="padding"></div>
+    </scroll>
+    <div class="bar" if="{{!draft}}">
+      <div class="quick" @click="phrases"><image class="glyph" src="/common/art/phrases.png"></image></div>
+      <div class="compose" @click="edit">
+        <image class="glyph" src="/common/art/keyboard.png"></image>
+        <text class="compose-label">{{inputLabel}}</text>
+      </div>
+    </div>
+    <div class="bar" else>
+      <div class="quick" @click="edit"><image class="glyph" src="/common/art/edit.png"></image></div>
+      <div class="compose" @click="send">
+        <image class="glyph" src="/common/art/send.png"></image>
+        <text class="compose-label">发送</text>
+      </div>
+    </div>
+  </div>
+</template>
+<script>
+import ui from '../../common/ui.js'
+import paragraphs from '../../common/paragraphs.js'
+export default {
+  private: {
+    draft: '', model: '', modelWidth: 186, effort: '', hint: '', error: '', busy: false, question: '', answer: [],
+    inputLabel: '输入消息', recovery: '', position: 0, turns: 0, prevLabel: '', nextLabel: ''
+  },
+  onShow() {
+    const app = this.$app.$def
+    if (app.session.inputConfirmed) {
+      app.session.inputConfirmed = false
+      app.saveDraft()
+      app.core.forgetError()
+      this.toTop()
+    }
+    ui.show(this)
+  },
+  onHide() { ui.hide(this) },
+  toTop() {
+    const view = this.$element('content')
+    if (view && view.scrollTo) view.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+  },
+  renderState(core) {
+    const session = this.$app.$def.session
+    this.model = ui.modelTitle(core.config.model)
+    const options = core.thinkingOptions()
+    this.effort = options.efforts.length > 1 ? ui.effortLabel(options.effort) : ''
+    this.modelWidth = this.effort ? (this.effort.length === 1 ? 141 : 117) : 186
+    this.hint = core.config.model ? '输入消息或使用快捷短语' : '点这里从手机同步模型'
+    this.draft = session.draft
+    const chat = core.chats.find(item => item.id === core.activeId)
+    const messages = chat ? chat.messages : []
+    const indices = []
+    for (let i = 0; i < messages.length; i++) {
+      if (messages[i].role === 'user') indices.push(i)
+    }
+    if (this.turns !== indices.length) this.position = indices.length
+    this.turns = indices.length
+    const at = indices[this.position - 1]
+    this.question = at !== undefined ? messages[at].content : ''
+    const response = messages[at + 1]
+    this.answer = response && response.role === 'assistant'
+      ? paragraphs(core.answerText(response).trim() || '这条记录没有最终答案') : []
+    this.prevLabel = this.position > 1 ? '上一轮' : ''
+    this.nextLabel = this.position < this.turns ? '下一轮' : ''
+    this.busy = core.busy && this.position === this.turns
+    const interrupted = !core.busy && !this.draft && this.turns && !response
+    this.error = this.position === this.turns ? core.error || (interrupted ? '上次没有收到回复' : '') : ''
+    this.recovery = core.config.model ? '重试' : '同步模型'
+    this.inputLabel = core.busy ? '请稍候' : '输入消息'
+  },
+  previous() {
+    if (this.position > 1) { this.position--; this.renderState(this.$app.$def.core); this.toTop() }
+  },
+  next() {
+    if (this.position < this.turns) { this.position++; this.renderState(this.$app.$def.core); this.toTop() }
+  },
+  back() { ui.back() },
+  models() { ui.open('models') },
+  phrases() { if (!this.$app.$def.core.busy) ui.open('phrases') },
+  edit() { if (!this.$app.$def.core.busy) ui.open('ime') },
+  send() {
+    const app = this.$app.$def
+    const core = app.core
+    if (core.busy) return
+    if (!app.session.draft.trim()) { this.edit(); return }
+    if (!core.config.model) { this.models(); return }
+    const current = core.chats.find(item => item.id === core.activeId)
+    const before = current ? current.messages.length : 0
+    core.send(app.session.draft.trim())
+    const chat = core.chats.find(item => item.id === core.activeId)
+    if (chat && chat.messages.length > before) {
+      app.session.draft = ''
+      app.saveDraft()
+      app.session.target = chat.id
+    }
+    this.renderState(core)
+    this.toTop()
+  },
+  recover() {
+    const core = this.$app.$def.core
+    if (!core.config.model) this.models()
+    else if (this.draft) this.send()
+    else core.retry()
+  }
+}
+</script>
+<style>
+@import '../../common/base.css';
+.top { margin-top: 30px; height: 60px; width: 269px; align-items: center; justify-content: center; }
+.selector { width: 212px; height: 60px; align-items: center; justify-content: center; }
+.model { max-width: 186px; font-size: 25px; color: #bad9ff; lines: 1; text-overflow: ellipsis; }
+.effort { font-size: 23px; color: #81baff; margin-left: 6px; }
+.chevron { width: 23px; height: 23px; }
+.thread { width: 352px; height: 238px; flex-direction: column; align-items: center; }
+.welcome { width: 346px; height: 231px; flex-direction: column; align-items: center; justify-content: center; }
+.mark { width: 86px; height: 86px; }
+.greeting { margin-top: 10px; font-size: 32px; color: #ffffff; font-weight: bold; }
+.hint { font-size: 23px; color: #a9b8ce; padding: 12px; }
+.message { width: 339px; flex-direction: column; align-items: flex-end; flex-shrink: 0; }
+.question { width: 312px; border-radius: 24px; background-color: #173861; padding: 14px; margin-bottom: 12px; }
+.query { width: 284px; font-size: 26px; color: #e4f2ff; }
+.reply { width: 333px; font-size: 27px; line-height: 37px; color: #f4f5fa; }
+.draft { width: 339px; align-items: center; flex-direction: column; flex-shrink: 0; }
+.tag { height: 48px; color: #84bdff; font-size: 22px; }
+.progress { width: 333px; color: #81baff; font-size: 25px; }
+.issue { width: 336px; flex-direction: column; align-items: center; flex-shrink: 0; }
+.warning { width: 334px; color: #ffb499; font-size: 24px; text-align: center; }
+.retry { height: 58px; width: 201px; align-items: center; justify-content: center; background-color: #262930; border-radius: 29px; margin-top: 10px; }
+.retry-text { color: #f8f8ff; font-size: 25px; }
+.pager { width: 330px; height: 67px; align-items: center; justify-content: space-between; flex-shrink: 0; }
+.turn { width: 111px; height: 65px; align-items: center; justify-content: center; }
+.page-label { color: #85bdff; font-size: 23px; }
+.count { color: #95a2b7; font-size: 20px; }
+.padding { height: 12px; width: 50px; flex-shrink: 0; }
+.bar { margin-top: 13px; height: 71px; width: 283px; justify-content: space-between; align-items: center; }
+.quick { width: 70px; height: 70px; align-items: center; justify-content: center; background-color: #272b32; border-radius: 35px; }
+.compose { width: 200px; height: 70px; border-radius: 35px; background-color: #2476f5; justify-content: center; align-items: center; }
+.glyph { width: 32px; height: 32px; }
+.compose-label { margin-left: 10px; font-size: 26px; color: #ffffff; font-weight: bold; }
+</style>

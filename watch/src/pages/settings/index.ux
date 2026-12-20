@@ -1,0 +1,64 @@
+<template>
+  <div class="page">
+    <div class="header" @click="back">
+      <div class="back"><image class="arrow" src="/common/art/back.png"></image></div>
+      <text class="heading">设置</text><div class="spacer"></div>
+    </div>
+    <div class="column" if="{{!confirm}}">
+      <text class="title">联网 · {{network}}</text>
+      <text class="caption info">{{status}}</text>
+      <div class="row control" @click="sync">
+        <image class="icon" src="/common/art/sync.png"></image>
+        <text class="title">同步手机配置</text>
+      </div>
+      <div class="row control" @click="ask">
+        <image class="icon" src="/common/art/delete.png"></image>
+        <text class="title danger">清除本地密钥</text>
+      </div>
+      <text class="caption version">VelaAI · 1.0.0</text>
+    </div>
+    <div class="empty" else>
+      <text class="title">清除手表密钥？</text>
+      <text class="description">手机和聊天记录不受影响。下次聊天前需手动同步。</text>
+      <div class="buttons">
+        <div class="answer" @click="cancel"><text class="title">取消</text></div>
+        <div class="answer" @click="clearKeys"><text class="title danger">清除</text></div>
+      </div>
+    </div>
+  </div>
+</template>
+<script>
+import ui from '../../common/ui.js'
+export default {
+  private: { network: '', status: '', confirm: false },
+  onShow() { ui.show(this) },
+  onHide() { ui.hide(this) },
+  renderState(core) {
+    this.network = ui.networkLabel(core.networkType)
+    this.status = core.status === '等待手机连接' ? '蓝牙互联 · 等待手机连接' : '手机互联 · ' + core.status
+  },
+  sync() {
+    const core = this.$app.$def.core
+    core.sync()
+    this.status = core.status === '等待手机连接' ? '请保持蓝牙连接并打开手机端 VelaAI' : core.status
+  },
+  ask() { this.confirm = true },
+  cancel() { this.confirm = false },
+  back() { if (this.confirm) this.cancel(); else ui.back() },
+  clearKeys() {
+    this.$app.$def.core.clearKeys()
+    this.confirm = false
+    this.status = '已清除，需要时请手动同步'
+  }
+}
+</script>
+<style>
+@import '../../common/base.css';
+.info { width: 355px; height: 63px; margin-bottom: 8px; }
+.control { height: 72px; width: 325px; border-radius: 36px; }
+.icon { width: 32px; height: 32px; margin-right: 15px; }
+.danger { color: #ff9292; }
+.version { margin-top: 6px; }
+.buttons { width: 310px; justify-content: space-between; }
+.answer { width: 146px; height: 72px; border-radius: 36px; background-color: #292c32; justify-content: center; align-items: center; }
+</style>

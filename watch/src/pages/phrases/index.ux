@@ -1,0 +1,39 @@
+<template>
+  <div class="page">
+    <div class="header" @click="back">
+      <div class="back"><image class="arrow" src="/common/art/back.png"></image></div>
+      <text class="heading">快捷短语</text><div class="spacer"></div>
+    </div>
+    <scroll class="list" scroll-y="true">
+      <div class="row option" for="{{phrases}}" @click="use($idx)">
+        <text class="phrase">{{$item}}</text>
+      </div>
+      <text class="caption tip">可在手机端编辑</text>
+    </scroll>
+  </div>
+</template>
+<script>
+import ui from '../../common/ui.js'
+export default {
+  private: { phrases: [] },
+  onShow() {
+    const config = this.$app.$def.core.config
+    this.phrases = config.phrases.length ? config.phrases.slice() : [
+      '请用一句话概括', '翻译成英文：', '请举一个例子', '请继续', '用简单的话解释一下'
+    ]
+  },
+  use(index) {
+    const session = this.$app.$def.session
+    session.draft += this.phrases[index]
+    session.inputConfirmed = true
+    ui.back()
+  },
+  back() { ui.back() }
+}
+</script>
+<style>
+@import '../../common/base.css';
+.option { min-height: 72px; padding: 14px; }
+.phrase { width: 290px; font-size: 26px; color: #ffffff; text-align: center; lines: 2; text-overflow: ellipsis; }
+.tip { margin-top: 8px; margin-bottom: 30px; }
+</style>

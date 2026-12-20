@@ -1,0 +1,593 @@
+<template>
+  <div class="screen">
+    <div class="top-bar">
+      <div class="top-button cancel" @click="cancel"><text class="cancel-text">取消</text></div>
+      <div class="top-button confirm" @click="confirm"><text class="confirm-text">完成</text></div>
+    </div>
+
+    <div class="draft-box">
+      <text class="{{draft ? 'draft' : 'placeholder'}}">{{draft || (composition ? '' : '输入消息')}}</text>
+      <text class="composition">{{composition}}</text>
+    </div>
+
+    <stack class="pinyin-line">
+      <text show="{{!p0}}" class="hint">{{hint}}</text>
+      <div show="{{!!p0}}" class="options">
+        <div class="arrow" @click="previousPinyin">
+          <text class="{{pinyinPrevious ? 'arrow-active' : 'arrow-muted'}}">‹</text>
+        </div>
+        <div class="pinyin-options">
+          <div show="{{!!p0}}" class="{{!p0 ? 'unused' : selected === 0 ? 'pinyin selected' : 'pinyin'}}" @click="selectPinyin(0)">
+            <text class="{{selected === 0 ? 'pinyin-active' : 'pinyin-text'}}">{{p0}}</text>
+          </div>
+          <div show="{{!!p1}}" class="{{!p1 ? 'unused' : selected === 1 ? 'pinyin selected' : 'pinyin'}}" @click="selectPinyin(1)">
+            <text class="{{selected === 1 ? 'pinyin-active' : 'pinyin-text'}}">{{p1}}</text>
+          </div>
+          <div show="{{!!p2}}" class="{{!p2 ? 'unused' : selected === 2 ? 'pinyin selected' : 'pinyin'}}" @click="selectPinyin(2)">
+            <text class="{{selected === 2 ? 'pinyin-active' : 'pinyin-text'}}">{{p2}}</text>
+          </div>
+          <div show="{{!!p3}}" class="{{!p3 ? 'unused' : selected === 3 ? 'pinyin selected' : 'pinyin'}}" @click="selectPinyin(3)">
+            <text class="{{selected === 3 ? 'pinyin-active' : 'pinyin-text'}}">{{p3}}</text>
+          </div>
+        </div>
+        <div class="arrow" @click="nextPinyin">
+          <text class="{{pinyinNext ? 'arrow-active' : 'arrow-muted'}}">›</text>
+        </div>
+      </div>
+    </stack>
+
+    <div class="candidate-line" @click="tapCandidateLine">
+      <div show="{{!!c0}}" class="options">
+        <div class="arrow">
+          <text class="{{candidatePrevious ? 'arrow-active' : 'arrow-muted'}}">‹</text>
+        </div>
+        <div class="candidate-options">
+          <div show="{{!!c0}}" class="{{!c0 ? 'unused' : letter === 0 ? 'candidate selected' : 'candidate'}}">
+            <text class="{{letter === 0 ? 'candidate-active' : 'candidate-text'}}">{{c0}}</text>
+          </div>
+          <div show="{{!!c1}}" class="{{!c1 ? 'unused' : letter === 1 ? 'candidate selected' : 'candidate'}}">
+            <text class="{{letter === 1 ? 'candidate-active' : 'candidate-text'}}">{{c1}}</text>
+          </div>
+          <div show="{{!!c2}}" class="{{!c2 ? 'unused' : letter === 2 ? 'candidate selected' : 'candidate'}}">
+            <text class="{{letter === 2 ? 'candidate-active' : 'candidate-text'}}">{{c2}}</text>
+          </div>
+          <div show="{{!!c3}}" class="{{!c3 ? 'unused' : letter === 3 ? 'candidate selected' : 'candidate'}}">
+            <text class="{{letter === 3 ? 'candidate-active' : 'candidate-text'}}">{{c3}}</text>
+          </div>
+          <div show="{{!!c4}}" class="{{!c4 ? 'unused' : letter === 4 ? 'candidate selected' : 'candidate'}}">
+            <text class="{{letter === 4 ? 'candidate-active' : 'candidate-text'}}">{{c4}}</text>
+          </div>
+        </div>
+        <div class="arrow">
+          <text class="{{candidateNext ? 'arrow-active' : 'arrow-muted'}}">›</text>
+        </div>
+      </div>
+    </div>
+
+    <div class="key-row first-row">
+      <div class="key" @touchstart="beginKey('1')" @touchmove="moveKey" @touchend="endKey" @touchcancel="cancelKey">
+        <text class="key-label">{{labels.k1}}</text>
+        <text show="{{showDigits}}" class="{{showDigits ? 'key-digit' : 'unused'}}">1</text>
+      </div>
+      <div class="key" @touchstart="beginKey('2')" @touchmove="moveKey" @touchend="endKey" @touchcancel="cancelKey">
+        <text class="key-label">{{labels.k2}}</text>
+        <text show="{{showDigits}}" class="{{showDigits ? 'key-digit' : 'unused'}}">2</text>
+      </div>
+      <div class="key" @touchstart="beginKey('3')" @touchmove="moveKey" @touchend="endKey" @touchcancel="cancelKey">
+        <text class="key-label">{{labels.k3}}</text>
+        <text show="{{showDigits}}" class="{{showDigits ? 'key-digit' : 'unused'}}">3</text>
+      </div>
+      <div class="key action" @touchstart="beginKey('delete')" @touchmove="moveKey" @touchend="endKey" @touchcancel="cancelKey"><text class="action-text">删除</text></div>
+    </div>
+
+    <div class="key-row">
+      <div class="key" @touchstart="beginKey('4')" @touchmove="moveKey" @touchend="endKey" @touchcancel="cancelKey">
+        <text class="key-label">{{labels.k4}}</text>
+        <text show="{{showDigits}}" class="{{showDigits ? 'key-digit' : 'unused'}}">4</text>
+      </div>
+      <div class="key" @touchstart="beginKey('5')" @touchmove="moveKey" @touchend="endKey" @touchcancel="cancelKey">
+        <text class="key-label">{{labels.k5}}</text>
+        <text show="{{showDigits}}" class="{{showDigits ? 'key-digit' : 'unused'}}">5</text>
+      </div>
+      <div class="key" @touchstart="beginKey('6')" @touchmove="moveKey" @touchend="endKey" @touchcancel="cancelKey">
+        <text class="key-label">{{labels.k6}}</text>
+        <text show="{{showDigits}}" class="{{showDigits ? 'key-digit' : 'unused'}}">6</text>
+      </div>
+      <div class="key action" @click="switchLanguage"><text class="action-text">{{languageLabel}}</text></div>
+    </div>
+
+    <div class="key-row">
+      <div class="key" @touchstart="beginKey('7')" @touchmove="moveKey" @touchend="endKey" @touchcancel="cancelKey">
+        <text class="key-label">{{labels.k7}}</text>
+        <text show="{{showDigits}}" class="{{showDigits ? 'key-digit' : 'unused'}}">7</text>
+      </div>
+      <div class="key" @touchstart="beginKey('8')" @touchmove="moveKey" @touchend="endKey" @touchcancel="cancelKey">
+        <text class="key-label">{{labels.k8}}</text>
+        <text show="{{showDigits}}" class="{{showDigits ? 'key-digit' : 'unused'}}">8</text>
+      </div>
+      <div class="key" @touchstart="beginKey('9')" @touchmove="moveKey" @touchend="endKey" @touchcancel="cancelKey">
+        <text class="key-label">{{labels.k9}}</text>
+        <text show="{{showDigits}}" class="{{showDigits ? 'key-digit' : 'unused'}}">9</text>
+      </div>
+      <div class="key action" @click="toggleNumbers"><text class="action-text">{{numberLabel}}</text></div>
+    </div>
+
+    <div class="footer">
+      <div class="footer-key action" @click="toggleSymbols"><text class="action-text">{{symbolsLabel}}</text></div>
+      <div class="footer-key space" @click="space"><text class="space-text">空格</text></div>
+      <div class="footer-key action" @touchstart="beginKey('footer')" @touchmove="moveKey" @touchend="endKey" @touchcancel="cancelKey"><text class="action-text">{{footerLabel}}</text></div>
+    </div>
+  </div>
+</template>
+
+<script>
+import router from '@system.router'
+import Keyboard from '../../common/ime/keyboard.js'
+
+// 短时间内连续按键时，只合并候选和拼音的绘制，不推迟数字的写入。
+const OPTIONS_DELAY = 125
+
+// 与 466 像素设计稿的键位一致。使用页面坐标，触点落在子文本上也按整个键判断。
+function insideKey(key, point) {
+  const x = point.clientX
+  const y = point.clientY
+  if (key === 'footer') return x >= 286 && x < 354 && y >= 386 && y < 427
+  const index = key === 'delete' ? 3 : Number(key) - 1
+  const left = key === 'delete' ? 326 : 59 + (index % 3) * 89
+  const top = key === 'delete' ? 224 : 224 + Math.floor(index / 3) * 54
+  return x >= left && x < left + 81 && y >= top && y < top + 48
+}
+
+export default {
+  private: {
+    draft: '', composition: '', hint: '中文九键',
+    p0: '', p1: '', p2: '', p3: '', selected: -1,
+    c0: '', c1: '', c2: '', c3: '', c4: '', letter: -1,
+    pinyinPrevious: false, pinyinNext: false, candidatePrevious: false, candidateNext: false,
+    labels: { k1: '符号', k2: 'ABC', k3: 'DEF', k4: 'GHI', k5: 'JKL', k6: 'MNO', k7: 'PQRS', k8: 'TUV', k9: 'WXYZ' },
+    showDigits: true, languageLabel: '英文', numberLabel: '123', symbolsLabel: '符号', footerLabel: '。'
+  },
+  onInit() {
+    const state = this.$app.$def.session
+    this.keyboard = new Keyboard(state.draft)
+    state.inputConfirmed = false
+    this.presses = {}
+    this.pending = null
+    this.updateText()
+  },
+  onShow() {
+    this.updateOptions()
+  },
+  onHide() {
+    this.stopInput()
+  },
+  onDestroy() {
+    this.stopInput()
+  },
+  stopInput() {
+    this.presses = {}
+    this.clearPending()
+  },
+  clearPending() {
+    if (this.pending !== null) clearTimeout(this.pending)
+    this.pending = null
+  },
+  updateText() {
+    const k = this.keyboard
+    const next = k.composition
+    if (this.composition !== next) this.composition = next
+    const preview = k.draftPreview
+    if (this.draft !== preview) this.draft = preview
+  },
+  updateLayout() {
+    const k = this.keyboard
+    const labels = {}
+    for (let n = 1; n <= 9; n++) labels['k' + n] = k.keyFace(String(n)).label
+    this.labels = labels
+    this.showDigits = k.mode === 'zh' || k.mode === 'en'
+    this.languageLabel = k.language === 'zh' ? '英文' : '中文'
+    this.numberLabel = k.mode === 'number' ? '返回' : '123'
+    this.symbolsLabel = k.mode === 'symbol' ? '返回' : '符号'
+    this.footerLabel = k.footerLabel
+  },
+  updateOptions() {
+    const k = this.keyboard
+    let selected = -1
+    for (let i = 0; i < 4; i++) {
+      const pinyin = k.pinyinAt(i)
+      if (pinyin && pinyin === k.selectedPinyin) selected = i
+      const label = pinyin.indexOf('v') < 0 ? pinyin : pinyin.replace(/v/g, 'ü')
+      if (this['p' + i] !== label) this['p' + i] = label
+    }
+    if (this.selected !== selected) this.selected = selected
+    if (this.pinyinPrevious !== (k.pinyinPage > 0)) this.pinyinPrevious = k.pinyinPage > 0
+    if (this.pinyinNext !== k.pinyinNext) this.pinyinNext = k.pinyinNext
+    if (!this.p0 && this.hint !== k.hint) this.hint = k.hint
+    for (let i = 0; i < 5; i++) {
+      const char = k.candidateAt(i)
+      if (this['c' + i] !== char) this['c' + i] = char
+    }
+    const letter = k.mode === 'en' && k.letterKey ? k.letterIndex : -1
+    if (this.letter !== letter) this.letter = letter
+    if (this.candidatePrevious !== (k.candidatePage > 0)) this.candidatePrevious = k.candidatePage > 0
+    if (this.candidateNext !== k.candidateNext) this.candidateNext = k.candidateNext
+  },
+  // 每次输入都立即写入键盘状态，只有候选区的绘制可以合并。
+  displayInput() {
+    this.updateText()
+    this.clearPending()
+    this.pending = setTimeout(() => {
+      this.pending = null
+      this.updateOptions()
+    }, OPTIONS_DELAY)
+  },
+  displayNow(layout) {
+    this.clearPending()
+    this.updateText()
+    if (layout) this.updateLayout()
+    this.updateOptions()
+  },
+  beginKey(key, event) {
+    const points = event.changedTouches
+    for (let i = 0; i < points.length; i++) {
+      const point = points[i]
+      this.presses[point.identifier] = key
+    }
+  },
+  moveKey(event) {
+    const points = event.changedTouches
+    for (let i = 0; i < points.length; i++) {
+      const point = points[i]
+      const key = this.presses[point.identifier]
+      if (key && !insideKey(key, point)) delete this.presses[point.identifier]
+    }
+  },
+  cancelKey(event) {
+    const points = event && event.changedTouches
+    if (!points || !points.length) this.presses = {}
+    else for (let i = 0; i < points.length; i++) delete this.presses[points[i].identifier]
+  },
+  endKey(event) {
+    const points = event.changedTouches
+    for (let i = 0; i < points.length; i++) {
+      const point = points[i]
+      const key = this.presses[point.identifier]
+      delete this.presses[point.identifier]
+      if (!key || !insideKey(key, point)) continue
+      if (key === 'delete') this.backspace()
+      else if (key === 'footer') this.pressFooter()
+      else this.pressKey(key)
+    }
+  },
+  cancel() {
+    this.stopInput()
+    router.back()
+  },
+  confirm() {
+    this.stopInput()
+    const state = this.$app.$def.session
+    state.draft = this.keyboard.finishComposition()
+    state.inputConfirmed = true
+    router.back()
+  },
+  pressKey(key) {
+    const before = this.keyboard.mode
+    this.keyboard.pressKey(key)
+    if (this.keyboard.mode !== before) this.displayNow(true)
+    else if (before === 'number' || before === 'symbol') this.updateText()
+    else this.displayInput()
+  },
+  backspace() {
+    const composing = this.keyboard.composition
+    this.keyboard.backspace()
+    if (composing) this.displayInput()
+    else this.updateText()
+  },
+  selectPinyin(slot) {
+    this.keyboard.selectPinyin(this.keyboard.pinyinAt(slot))
+    this.displayNow()
+  },
+  previousPinyin() {
+    this.keyboard.movePinyin(-1)
+    this.displayNow()
+  },
+  nextPinyin() {
+    this.keyboard.movePinyin(1)
+    this.displayNow()
+  },
+  // 点击由固定的候选行接收。绘制尚未完成时，也按最新一页的居中位置选字。
+  tapCandidateLine(event) {
+    const count = this.keyboard.candidatePageChars.length
+    if (!count) return
+    const x = event.clientX
+    if (x < 75) this.previousCandidates()
+    else if (x >= 391) this.nextCandidates()
+    else {
+      // 每个候选宽 57，两侧各留 2 像素。
+      const offset = x - (466 - 61 * count) / 2
+      if (offset >= 0 && offset < 61 * count) this.chooseCandidate(Math.floor(offset / 61))
+    }
+  },
+  chooseCandidate(slot) {
+    this.keyboard.chooseCandidate(this.keyboard.candidateAt(slot))
+    this.displayNow()
+  },
+  previousCandidates() {
+    this.keyboard.moveCandidates(-1)
+    this.displayNow()
+  },
+  nextCandidates() {
+    this.keyboard.moveCandidates(1)
+    this.displayNow()
+  },
+  switchLanguage() {
+    this.keyboard.switchLanguage()
+    this.displayNow(true)
+  },
+  toggleNumbers() {
+    this.keyboard.toggleNumbers()
+    this.displayNow(true)
+  },
+  toggleSymbols() {
+    this.keyboard.toggleSymbols()
+    this.displayNow(true)
+  },
+  space() {
+    this.keyboard.space()
+    this.displayNow()
+  },
+  pressFooter() {
+    const mode = this.keyboard.mode
+    this.keyboard.pressFooter()
+    this.displayNow(mode === 'symbol' || mode === 'en')
+  }
+}
+</script>
+
+<style>
+.screen {
+  width: 466px;
+  height: 466px;
+  background-color: #000000;
+  flex-direction: column;
+  align-items: center;
+}
+
+.top-bar {
+  width: 228px;
+  height: 43px;
+  margin-top: 35px;
+  justify-content: space-between;
+}
+
+.top-button {
+  width: 108px;
+  height: 43px;
+  border-radius: 22px;
+  align-items: center;
+  justify-content: center;
+}
+
+.cancel {
+  background-color: #24262a;
+}
+
+.cancel-text {
+  color: #ffffff;
+  font-size: 21px;
+}
+
+.confirm {
+  background-color: #4994ff;
+}
+
+.confirm-text {
+  color: #07172c;
+  font-size: 21px;
+  font-weight: bold;
+}
+
+.draft-box {
+  width: 316px;
+  height: 42px;
+  margin-top: 7px;
+  padding-left: 12px;
+  padding-right: 12px;
+  background-color: #17191d;
+  border-radius: 17px;
+  align-items: center;
+}
+
+.draft, .placeholder {
+  font-size: 23px;
+  lines: 1;
+  text-overflow: ellipsis;
+}
+
+.draft {
+  color: #ffffff;
+}
+
+.placeholder {
+  color: #a0a6af;
+}
+
+.composition {
+  margin-left: 5px;
+  font-size: 21px;
+  color: #4994ff;
+  lines: 1;
+}
+
+.pinyin-line, .candidate-line {
+  width: 402px;
+  align-items: center;
+  justify-content: center;
+}
+
+.pinyin-line {
+  height: 40px;
+  margin-top: 5px;
+}
+
+.candidate-line {
+  height: 41px;
+  margin-top: 4px;
+}
+
+.hint {
+  width: 402px;
+  height: 40px;
+  text-align: center;
+  font-size: 20px;
+  color: #a0a6af;
+}
+
+.options {
+  width: 402px;
+  height: 100%;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.arrow {
+  width: 43px;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+}
+
+.arrow-active, .arrow-muted {
+  font-size: 34px;
+}
+
+.arrow-active {
+  color: #4994ff;
+}
+
+.arrow-muted {
+  color: #515760;
+}
+
+.pinyin-options, .candidate-options {
+  width: 310px;
+  height: 100%;
+  justify-content: center;
+  align-items: center;
+}
+
+.unused {
+  width: 0px;
+  height: 0px;
+}
+
+.pinyin, .candidate {
+  height: 100%;
+  margin-left: 2px;
+  margin-right: 2px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 13px;
+}
+
+.pinyin {
+  width: 72px;
+  background-color: #1c2026;
+}
+
+.pinyin-text, .pinyin-active {
+  font-size: 21px;
+  lines: 1;
+}
+
+.pinyin-text, .candidate-text {
+  color: #ffffff;
+}
+
+.pinyin-active, .candidate-active {
+  color: #78b2ff;
+  font-weight: bold;
+}
+
+.candidate {
+  width: 57px;
+  background-color: #24262a;
+}
+
+.candidate-text, .candidate-active {
+  font-size: 26px;
+  lines: 1;
+}
+
+.selected {
+  background-color: #183355;
+}
+
+.key-row {
+  width: 348px;
+  height: 48px;
+  margin-top: 6px;
+  justify-content: space-between;
+}
+
+.first-row {
+  margin-top: 7px;
+}
+
+.key {
+  width: 81px;
+  height: 48px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  background-color: #2a2c30;
+}
+
+.key-label {
+  color: #ffffff;
+  font-size: 23px;
+  font-weight: bold;
+  lines: 1;
+}
+
+.key-digit {
+  color: #b2b7c0;
+  font-size: 14px;
+  lines: 1;
+}
+
+.action {
+  background-color: #1b2534;
+}
+
+.action-text {
+  color: #88bcff;
+  font-size: 21px;
+}
+
+.footer {
+  width: 254px;
+  height: 41px;
+  margin-top: 6px;
+  justify-content: space-between;
+}
+
+.footer-key {
+  width: 68px;
+  height: 41px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+}
+
+.space {
+  width: 104px;
+  background-color: #2a2c30;
+}
+
+.space-text {
+  color: #ffffff;
+  font-size: 21px;
+}
+</style>

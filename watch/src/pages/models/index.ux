@@ -1,0 +1,114 @@
+<template>
+  <div class="page">
+    <div class="header" @click="back">
+      <div class="back"><image class="arrow" src="/common/art/back.png"></image></div>
+      <text class="heading">{{heading}}</text><div class="spacer"></div>
+    </div>
+    <scroll class="list" scroll-y="true" if="{{choosing}}">
+      <div class="row level" for="{{levels}}" @click="chooseLevel($idx)" style="background-color: {{$item.color}}">
+        <text class="level-name">{{$item.label}}</text>
+        <text class="origin">{{$item.origin}}</text>
+        <image class="tick" if="{{$item.chosen}}" src="/common/art/check.png"></image>
+        <div class="placeholder" else></div>
+      </div>
+      <div class="tail"></div>
+    </scroll>
+    <scroll class="list" scroll-y="true" elif="{{rows.length > 0}}">
+      <div class="row control" if="{{levels.length > 1}}" @click="openLevels">
+        <text class="control-name">思考程度</text>
+        <text class="current">{{effort}}</text>
+        <image class="tick" src="/common/art/next.png"></image>
+      </div>
+      <div class="row option" for="{{rows}}" @click="choose($idx)" style="background-color: {{$item.color}}">
+        <div class="details">
+          <text class="provider">{{$item.name}}</text>
+          <text class="model">{{$item.model}}</text>
+        </div>
+        <image class="tick" if="{{$item.chosen}}" src="/common/art/check.png"></image>
+      </div>
+      <div class="tail"></div>
+    </scroll>
+    <div class="empty" else>
+      <image class="badge" src="/common/art/phone.png"></image>
+      <text class="title">还没有可用模型</text>
+      <text class="description">{{status}}</text>
+      <div class="action" @click="sync"><text class="action-text">从手机同步</text></div>
+    </div>
+  </div>
+</template>
+<script>
+import ui from '../../common/ui.js'
+export default {
+  private: { rows: [], status: '', requested: false, heading: '选择模型',
+    choosing: false, levels: [], effort: '', selectedId: '', selectedModel: '' },
+  onShow() { ui.show(this) },
+  onHide() { ui.hide(this) },
+  renderState(core) {
+    const config = core.config
+    const options = core.thinkingOptions()
+    if (this.selectedId !== config.providerId || this.selectedModel !== config.model ||
+        options.efforts.length < 2) this.choosing = false
+    this.selectedId = config.providerId
+    this.selectedModel = config.model
+    this.heading = this.choosing ? '思考程度' : '选择模型'
+    this.effort = ui.effortLabel(options.effort)
+    this.levels = options.efforts.map(value => {
+      const chosen = value === options.effort
+      return { value, label: ui.effortLabel(value), chosen, color: chosen ? '#123764' : '#21242a',
+        origin: value === options.phoneEffort ? '手机默认' : '' }
+    })
+    const rows = []
+    config.providers.forEach(provider => {
+      provider.models.forEach(model => {
+        const chosen = provider.id === config.providerId && model === config.model
+        rows.push({ id: provider.id, name: provider.name, model, chosen, color: chosen ? '#102c50' : '#21242a' })
+      })
+    })
+    this.rows = rows
+    this.status = this.requested ? core.status : '请在手机 VelaAI 中添加并启用提供方'
+  },
+  openLevels() {
+    this.choosing = true
+    this.heading = '思考程度'
+  },
+  chooseLevel(index) {
+    const level = this.levels[index]
+    if (!this.choosing || !level) return
+    this.$app.$def.core.selectEffort(level.value)
+    ui.back()
+  },
+  choose(index) {
+    const item = this.rows[index]
+    this.$app.$def.core.selectModel(item.id, item.model)
+    ui.back()
+  },
+  sync() {
+    this.requested = true
+    const core = this.$app.$def.core
+    core.sync()
+    this.status = core.status === '等待手机连接' ? '请保持蓝牙连接并打开手机端 VelaAI' : core.status
+  },
+  back() {
+    if (this.choosing) {
+      this.choosing = false
+      this.heading = '选择模型'
+    } else ui.back()
+  }
+}
+</script>
+<style>
+@import '../../common/base.css';
+.option { height: 94px; }
+.control { height: 72px; background-color: #172c42; }
+.control-name { width: 181px; color: #e5f2ff; font-size: 26px; }
+.current { width: 68px; color: #86bfff; font-size: 25px; text-align: right; }
+.level { height: 66px; width: 312px; }
+.level-name { width: 113px; font-size: 27px; color: #ffffff; }
+.origin { width: 110px; color: #9cbee6; font-size: 22px; }
+.placeholder { width: 32px; }
+.tail { height: 28px; flex-shrink: 0; }
+.details { width: 270px; flex-direction: column; }
+.provider { width: 258px; font-size: 21px; color: #9cbee6; lines: 1; text-overflow: ellipsis; }
+.model { width: 266px; font-size: 25px; margin-top: 4px; color: #ffffff; lines: 1; text-overflow: ellipsis; }
+.tick { width: 32px; height: 32px; }
+</style>

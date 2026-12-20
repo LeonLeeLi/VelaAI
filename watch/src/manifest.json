@@ -1,0 +1,61 @@
+{
+  "package": "com.leonlee.velaai",
+  "name": "VelaAI",
+  "versionName": "1.0.0",
+  "versionCode": 3,
+  "minAPILevel": 2,
+  "icon": "/common/logo.png",
+  "deviceTypeList": [
+    "watch"
+  ],
+  "features": [
+    {
+      "name": "system.router"
+    },
+    {
+      "name": "system.fetch"
+    },
+    {
+      "name": "system.storage"
+    },
+    {
+      "name": "system.file"
+    },
+    {
+      "name": "system.network"
+    },
+    {
+      "name": "system.interconnect"
+    }
+  ],
+  "config": {
+    "designWidth": 466,
+    "logLevel": "error"
+  },
+  "router": {
+    "entry": "pages/index",
+    "pages": {
+      "pages/index": {
+        "component": "index"
+      },
+      "pages/chat": {
+        "component": "index"
+      },
+      "pages/ime": {
+        "component": "index"
+      },
+      "pages/models": {
+        "component": "index"
+      },
+      "pages/phrases": {
+        "component": "index"
+      },
+      "pages/history": {
+        "component": "index"
+      },
+      "pages/settings": {
+        "component": "index"
+      }
+    }
+  }
+}

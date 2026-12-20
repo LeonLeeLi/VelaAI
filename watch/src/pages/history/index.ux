@@ -1,0 +1,77 @@
+<template>
+  <div class="page">
+    <div class="header" @click="back">
+      <div class="back"><image class="arrow" src="/common/art/back.png"></image></div>
+      <text class="heading">历史对话</text><div class="spacer"></div>
+    </div>
+    <div class="empty" if="{{pending}}">
+      <text class="title">删除这段对话？</text>
+      <text class="description">同步后，手机上的记录也将删除。</text>
+      <div class="buttons">
+        <div class="answer" @click="cancel"><text class="title">取消</text></div>
+        <div class="answer" @click="remove"><text class="title danger">删除</text></div>
+      </div>
+    </div>
+    <scroll class="list" scroll-y="true" if="{{!pending && rows.length > 0}}">
+      <div class="row conversation" for="{{rows}}">
+        <div class="entry" @click="read($item.id)">
+          <text class="title subject">{{$item.title}}</text>
+          <text class="meta">{{$item.meta}}</text>
+        </div>
+        <div class="delete" @click="ask($item.id)">
+          <image class="trash" src="/common/art/delete.png"></image>
+        </div>
+      </div>
+      <div if="{{hasMore}}" class="more" @click="more"><text class="caption">显示更早的对话</text></div>
+      <div class="padding"></div>
+    </scroll>
+    <div class="empty" if="{{!pending && rows.length === 0}}">
+      <image class="badge" src="/common/art/history.png"></image>
+      <text class="title">暂无历史对话</text>
+      <text class="description">发送第一条消息后就会保存在这里</text>
+      <div class="action" @click="start"><text class="action-text">新对话</text></div>
+    </div>
+  </div>
+</template>
+<script>
+import ui from '../../common/ui.js'
+export default {
+  private: { rows: [], pending: '', count: 12, hasMore: false },
+  onShow() { ui.show(this) },
+  onHide() { ui.hide(this) },
+  renderState(core) {
+    this.hasMore = core.chats.length > this.count
+    this.rows = core.chats.slice(0, this.count).map(chat => {
+      const date = new Date(chat.updated)
+      const time = (date.getMonth() + 1) + '月' + date.getDate() + '日'
+      return { id: chat.id, title: chat.title, meta: time + '  ·  ' + chat.messages.length + ' 条消息' }
+    })
+  },
+  more() { this.count += 12; this.renderState(this.$app.$def.core) },
+  start() { ui.chat(this, '') },
+  read(id) { ui.chat(this, id) },
+  ask(id) { this.pending = id },
+  cancel() { this.pending = '' },
+  back() { if (this.pending) this.cancel(); else ui.back() },
+  remove() {
+    const app = this.$app.$def
+    app.core.removeChat(this.pending)
+    app.forgetDraft(this.pending)
+    this.pending = ''
+  }
+}
+</script>
+<style>
+@import '../../common/base.css';
+.conversation { height: 93px; }
+.entry { height: 93px; width: 241px; justify-content: center; flex-direction: column; }
+.subject { width: 236px; }
+.meta { color: #a2acbd; font-size: 20px; margin-top: 4px; }
+.delete { width: 60px; height: 76px; align-items: center; justify-content: center; }
+.trash { width: 30px; height: 30px; }
+.more { width: 285px; height: 58px; align-items: center; justify-content: center; flex-shrink: 0; }
+.padding { height: 34px; width: 50px; flex-shrink: 0; }
+.buttons { width: 310px; justify-content: space-between; }
+.answer { width: 146px; height: 72px; border-radius: 36px; background-color: #292c32; justify-content: center; align-items: center; }
+.danger { color: #ff9292; }
+</style>

@@ -1,0 +1,59 @@
+<script>
+import fetch from '@system.fetch'
+import storage from '@system.storage'
+import file from '@system.file'
+import interconnect from '@system.interconnect'
+import network from '@system.network'
+import createCore from './common/core/index.js'
+
+const draftKey = 'velaai.drafts.v1'
+export default {
+  session: { draft: '', inputConfirmed: false, drafts: {}, target: '' },
+  onCreate() {
+    this.refresh = null
+    this.core = createCore({
+      fetch, network, storage, interconnect, file,
+      notify: () => { if (this.refresh) this.refresh() }
+    })
+    this.core.init()
+    const session = this.session
+    storage.get({
+      key: draftKey,
+      success: (value) => {
+        if (!value || session.target) return
+        try {
+          const data = JSON.parse(value)
+          if (data && typeof data === 'object') session.drafts = data
+        } catch (e) {
+          // 损坏的草稿不影响会话加载。
+        }
+      }
+    })
+  },
+  beginDraft(id) {
+    const s = this.session
+    s.target = id || 'new'
+    s.draft = s.drafts[s.target] || ''
+    s.inputConfirmed = false
+  },
+  forgetDraft(id) {
+    if (this.session.target === id) {
+      this.session.draft = ''
+      this.session.target = ''
+    }
+    delete this.session.drafts[id]
+    storage.set({ key: draftKey, value: JSON.stringify(this.session.drafts) })
+  },
+  saveDraft() {
+    const s = this.session
+    if (!s.target) return
+    if (s.draft) s.drafts[s.target] = s.draft
+    else delete s.drafts[s.target]
+    storage.set({ key: draftKey, value: JSON.stringify(s.drafts) })
+  },
+  onDestroy() {
+    this.refresh = null
+    if (this.core) this.core.destroy()
+  }
+}
+</script>

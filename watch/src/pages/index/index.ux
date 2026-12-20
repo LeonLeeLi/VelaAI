@@ -1,0 +1,67 @@
+<template>
+  <div class="page">
+    <div class="brand">
+      <image class="mark" src="/common/art/mark.png"></image>
+      <text class="title">VelaAI</text>
+    </div>
+    <div class="model" @click="models">
+      <div class="dot" style="background-color: {{dot}}"></div>
+      <text class="small">{{model}}</text>
+      <image class="chevron" src="/common/art/next.png"></image>
+    </div>
+    <div class="main" @click="start">
+      <image class="icon" src="/common/art/add.png"></image>
+      <text class="primary">新对话</text>
+    </div>
+    <div class="tools">
+      <div class="history" @click="history">
+        <image class="icon" src="/common/art/history.png"></image>
+        <text class="label">历史</text>
+      </div>
+      <div class="settings" @click="settings"><image class="icon" src="/common/art/settings.png"></image></div>
+    </div>
+    <div class="resume" if="{{recent}}" @click="resume">
+      <text class="subtitle">继续上次对话</text>
+    </div>
+  </div>
+</template>
+<script>
+import ui from '../../common/ui.js'
+export default {
+  private: { model: '连接手机配置模型', dot: '#ffb65c', recent: false },
+  onShow() { ui.show(this) },
+  onHide() { ui.hide(this) },
+  renderState(core) {
+    this.recent = core.chats.length > 0
+    this.model = core.config.model ? ui.modelTitle(core.config.model) : '连接手机配置模型'
+    this.dot = core.config.model ? '#56d69d' : '#ffb65c'
+  },
+  start() { ui.chat(this, '') },
+  history() { ui.open('history') },
+  settings() { ui.open('settings') },
+  models() { ui.open('models') },
+  resume() {
+    const chats = this.$app.$def.core.chats
+    if (chats.length) ui.chat(this, chats[0].id)
+  }
+}
+</script>
+<style>
+.page { width: 466px; height: 466px; background-color: #000000; flex-direction: column; align-items: center; }
+.brand { margin-top: 50px; height: 75px; align-items: center; justify-content: center; }
+.mark { width: 63px; height: 63px; }
+.title { font-size: 48px; font-weight: bold; color: #ffffff; margin-left: 10px; }
+.model { height: 56px; align-items: center; justify-content: center; width: 360px; }
+.dot { width: 10px; height: 10px; border-radius: 5px; }
+.small { color: #acb5c7; font-size: 25px; margin-left: 10px; max-width: 292px; lines: 1; text-overflow: ellipsis; }
+.chevron { width: 24px; height: 24px; margin-left: 4px; }
+.main { margin-top: 16px; width: 342px; height: 88px; border-radius: 44px; background-color: #2476f5; justify-content: center; align-items: center; }
+.icon { width: 36px; height: 36px; }
+.primary { margin-left: 12px; color: #ffffff; font-size: 34px; font-weight: bold; }
+.tools { height: 78px; margin-top: 15px; justify-content: center; align-items: center; }
+.history { width: 220px; height: 78px; border-radius: 39px; background-color: #23262d; justify-content: center; align-items: center; }
+.settings { width: 88px; height: 78px; margin-left: 14px; border-radius: 39px; background-color: #23262d; justify-content: center; align-items: center; }
+.label { margin-left: 14px; color: #ffffff; font-size: 29px; }
+.resume { height: 58px; justify-content: center; align-items: center; }
+.subtitle { color: #85befc; font-size: 24px; }
+</style>

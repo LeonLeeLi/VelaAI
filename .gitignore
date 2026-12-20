@@ -1,0 +1,40 @@
+# 本地凭据和签名
+.local/
+**/local.properties
+**/sign/
+*.p12
+*.pfx
+*.pkcs12
+*.jks
+*.pem
+*.key
+*.keystore
+key.properties
+keystore.properties
+signing.properties
+.env
+.env.*
+
+# 依赖缓存和构建产物
+**/node_modules/
+**/build/
+**/.gradle/
+**/.kotlin/
+**/dist/
+*.aar
+*.apk
+*.aab
+*.rpk
+artifacts/
+.temp_watch/
+.temp_*/
+
+# 编辑器、日志和系统临时文件
+*.log
+__pycache__/
+*.py[cod]
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
