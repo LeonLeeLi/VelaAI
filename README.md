@@ -54,3 +54,11 @@ bash tools/build.sh
 原创代码使用 [MIT 许可](LICENSE)。九键交互参考 [Vela-IME](https://github.com/FangAiden/Vela-IME)，聊天及提供方管理参考 [Cherry Studio](https://github.com/CherryHQ/cherry-studio)。输入法和应用逻辑独立实现。拼音数据来自 Unicode Unihan 17.0.0，详见[字典许可](docs/字典许可.txt)。
 
 Android 构建时从[小米官方互联示例](https://iot.mi.com/vela/quickapp/zh/features/network/interconnect.html)获取 XMS Wearable SDK 1.4。源码包不含小米 AAR、签名私钥、个人配置或预编译应用。小米 SDK、Gradle Wrapper、各项依赖及截图中的系统界面遵循各自的授权条款。
+
+## 赞助与捐赠
+
+如果 VelaAI 对你有帮助，欢迎使用微信扫描下方赞赏码，支持项目的开发与维护。感谢你的支持！
+
+VelaAI 免费开源，捐赠完全自愿，不影响下载和使用。
+
+<img src="docs/wechat-donate.png" alt="LeonLee 的微信赞赏码，扫码支持 VelaAI" width="360">
