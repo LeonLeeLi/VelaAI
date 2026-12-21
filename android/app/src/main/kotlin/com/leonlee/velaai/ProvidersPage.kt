@@ -66,6 +66,7 @@ private val templates = listOf(
 @Composable
 internal fun ProvidersPage(
     state: CompanionState,
+    repository: CompanionRepository,
     editProvider: (String) -> Unit,
     updatePreferences: ((Preferences) -> Preferences) -> Unit,
 ) {
@@ -148,13 +149,15 @@ internal fun ProvidersPage(
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text("生成参数", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Caption("温度 ${preferences.temperature} · 最多 ${preferences.maxTokens} Token · ${preferences.rounds} 轮")
-                        Caption("思考上限 ${preferences.thinkingMaxTokens} Token")
+                        Caption("温度 ${preferences.temperature} · ${preferences.rounds} 轮上下文")
+                        val limit = selected?.let { preferences.effectiveOutput(it, preferences.model) }
+                        Caption("当前模型输出上限 · ${outputLabel(limit)}")
                     }
                     VelaGlyph(Glyph.CHEVRON)
                 }
             }
         }
+        item { SearchPanel(state, repository, updatePreferences) }
         item {
             Panel {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -193,12 +196,14 @@ internal fun ProvidersPage(
     if (editingParameters) ParametersDialog(
         preferences = preferences,
         dismiss = { editingParameters = false },
-        save = { temperature, maxTokens, rounds, thinkingMaxTokens ->
+        save = { updated ->
             updatePreferences { it.copy(
-                temperature = temperature,
-                maxTokens = maxTokens,
-                rounds = rounds,
-                thinkingMaxTokens = thinkingMaxTokens,
+                temperature = updated.temperature,
+                maxTokens = updated.maxTokens,
+                rounds = updated.rounds,
+                thinkingMaxTokens = updated.thinkingMaxTokens,
+                outputMode = updated.outputMode,
+                thinkingOutputMode = updated.thinkingOutputMode,
             ) }
             editingParameters = false
         },
@@ -231,7 +236,7 @@ internal fun ProvidersPage(
 internal fun ProviderEditor(
     provider: Provider?,
     repository: CompanionRepository,
-    thinkingMaxTokens: Int,
+    preferences: Preferences,
     onBack: () -> Unit,
     notify: (String) -> Unit,
 ) {
@@ -244,6 +249,9 @@ internal fun ProviderEditor(
         mutableStateOf(JSONObject().withThinking(provider?.thinking.orEmpty(), provider?.models.orEmpty()).toString())
     }
     var editingThinkingModel by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    var editingOutputModel by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    var modelLimitsJson by rememberSaveable(id) { mutableStateOf(JSONObject(preferences.modelOutputLimits[id].orEmpty()).toString()) }
+    val modelLimits = remember(modelLimitsJson) { JSONObject(modelLimitsJson).toModelLimits() }
     val thinking = remember(thinkingJson, models) { JSONObject(thinkingJson).optJSONObject("thinking").toThinkingSettings(models) }
     fun storeThinking(settings: Map<String, ThinkingSetting>) {
         thinkingJson = JSONObject().withThinking(settings, models).toString()
@@ -317,6 +325,7 @@ internal fun ProviderEditor(
                                     baseUrl = template.baseUrl
                                     models = listOf(template.model).filter(String::isNotEmpty)
                                     thinkingJson = "{}"
+                                    modelLimitsJson = "{}"
                                     modelDraft = ""
                                 },
                                 label = { Text(template.name) },
@@ -397,20 +406,23 @@ internal fun ProviderEditor(
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(
-                            Modifier.weight(1f).clickable(enabled = busy == null) { editingThinkingModel = model }
-                                .padding(vertical = 8.dp),
+                            Modifier.weight(1f).padding(vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Text(model, style = MaterialTheme.typography.bodyMedium)
                             val effort = capability.validEffort(setting.effort)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Caption("思考程度 · ${effort.label}")
-                                VelaGlyph(Glyph.CHEVRON, Modifier.padding(start = 4.dp))
+                            TextButton(enabled = busy == null, onClick = { editingThinkingModel = model }) {
+                                Text("思考程度 · ${effort.label}")
+                            }
+                            TextButton(enabled = busy == null, onClick = { editingOutputModel = model }) {
+                                val display = modelLimits[model]?.let { outputLabel(it) } ?: "跟随全局"
+                                Text("输出长度 · $display")
                             }
                         }
                         TextButton(enabled = busy == null, onClick = {
                             models = models - model
                             storeThinking(thinking - model)
+                            modelLimitsJson = JSONObject(modelLimits - model).toString()
                         }) { Text("移除") }
                     }
                 }
@@ -427,7 +439,7 @@ internal fun ProviderEditor(
                         onClick = {
                             perform("正在测试连接") {
                                 val model = modelDraft.trim().ifEmpty { models.firstOrNull().orEmpty() }
-                                ProviderApi.test(baseUrl, effectiveKey(), model, thinking[model] ?: ThinkingSetting(), thinkingMaxTokens)
+                                ProviderApi.test(baseUrl, effectiveKey(), model, thinking[model] ?: ThinkingSetting(), preferences.thinkingMaxTokens)
                                 notify(if (model.isBlank()) "模型列表接口连接成功。" else "模型 ${model} 连接成功。")
                             }
                         },
@@ -445,7 +457,7 @@ internal fun ProviderEditor(
                                     id, name.trim(), normalizeBaseUrl(baseUrl), savedModels, enabled,
                                     thinking = thinking.filterKeys { it in savedModels },
                                 )
-                                repository.saveProvider(saved, key, clearKey)
+                                repository.saveProvider(saved, key, clearKey, modelLimits.filterKeys { it in savedModels })
                                 notify("提供方已保存。")
                                 onBack()
                             }
@@ -462,12 +474,29 @@ internal fun ProviderEditor(
         ThinkingDialog(
             baseUrl = baseUrl,
             model = model,
-            thinkingMaxTokens = thinkingMaxTokens,
+            thinkingMaxTokens = preferences.thinkingMaxTokens,
+            sharedLimit = { preferences.copy(modelOutputLimits = preferences.modelOutputLimits + (id to modelLimits))
+                .effectiveOutput(Provider(id, name, baseUrl, models), model, sharedThinking = true) },
             initial = thinking[model] ?: ThinkingSetting(),
             dismiss = { editingThinkingModel = null },
             save = { chosen ->
                 storeThinking(thinking + (model to chosen))
                 editingThinkingModel = null
+            },
+        )
+    }
+    editingOutputModel?.let { model ->
+        OutputLimitDialog(
+            model = model,
+            initial = modelLimits[model],
+            inherited = preferences.copy(modelOutputLimits = emptyMap())
+                .effectiveOutput(Provider(id, name, baseUrl, models), model),
+            capacity = modelOutputCapacity(baseUrl, model),
+            dismiss = { editingOutputModel = null },
+            save = { limit ->
+                val updated = if (limit == null) modelLimits - model else modelLimits + (model to limit)
+                modelLimitsJson = JSONObject(updated).toString()
+                editingOutputModel = null
             },
         )
     }
@@ -489,7 +518,7 @@ internal fun ProviderEditor(
     }
 }
 
-private fun providerError(error: Exception): String = when (error) {
+internal fun providerError(error: Exception): String = when (error) {
     is SocketTimeoutException -> "连接超时，请检查网络后重试。"
     is UnknownHostException -> "无法解析服务域名，请检查服务地址。"
     is SSLException -> "无法建立 HTTPS 连接，请检查地址和服务器证书。"
@@ -573,14 +602,16 @@ private fun SelectDefaultDialog(
 private fun ParametersDialog(
     preferences: Preferences,
     dismiss: () -> Unit,
-    save: (Double, Int, Int, Int) -> Unit,
+    save: (Preferences) -> Unit,
 ) {
     var temperature by remember { mutableStateOf(preferences.temperature.toString()) }
     var maxTokens by remember { mutableStateOf(preferences.maxTokens.toString()) }
     var rounds by remember { mutableStateOf(preferences.rounds.toString()) }
     var thinkingMaxTokens by remember { mutableStateOf(preferences.thinkingMaxTokens.toString()) }
+    var outputMode by rememberSaveable { mutableStateOf(preferences.outputMode) }
+    var thinkingOutputMode by rememberSaveable { mutableStateOf(preferences.thinkingOutputMode) }
     val tempValue = temperature.toDoubleOrNull()
-    val tokensValue = maxTokens.toIntOrNull()
+    val tokensValue = if (outputMode == OutputMode.AUTO) preferences.maxTokens else maxTokens.toIntOrNull()
     val roundsValue = rounds.toIntOrNull()
     val thinkingValue = thinkingMaxTokens.toIntOrNull()
     val valid = tempValue != null && tempValue in 0.0..2.0 &&
@@ -593,11 +624,17 @@ private fun ParametersDialog(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 OutlinedTextField(temperature, { temperature = it }, label = { Text("温度（0–2）") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                OutlinedTextField(maxTokens, { maxTokens = it }, label = { Text("最大输出 Token（1–1000000）") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                ThinkingDropdown("输出长度", outputMode, OutputMode.entries, { it.label }) { outputMode = it }
+                if (outputMode == OutputMode.MANUAL) {
+                    OutlinedTextField(maxTokens, { maxTokens = it }, label = { Text("最大输出令牌数") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                }
+                ThinkingDropdown("思考和答案的共用上限", thinkingOutputMode, OutputMode.entries,
+                    { if (it == OutputMode.AUTO) "跟随输出长度" else it.label }) { thinkingOutputMode = it }
                 OutlinedTextField(
-                    thinkingMaxTokens, { thinkingMaxTokens = it }, label = { Text("思考上限（Token）") },
-                    supportingText = { Text("范围 128–1000000。计量方式见模型的思考设置。") },
+                    thinkingMaxTokens, { thinkingMaxTokens = it },
+                    label = { Text(if (thinkingOutputMode == OutputMode.MANUAL) "思考上限（共享或独立）" else "独立思考预算上限") },
+                    supportingText = { Text("范围 128–1000000。独立预算仍受档位限制。") },
                     singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
                 OutlinedTextField(rounds, { rounds = it }, label = { Text("上下文轮数（0–1000）") }, singleLine = true,
@@ -606,9 +643,40 @@ private fun ParametersDialog(
         },
         confirmButton = { Button(enabled = valid, onClick = {
             if (tempValue != null && tokensValue != null && roundsValue != null && thinkingValue != null) {
-                save(tempValue, tokensValue, roundsValue, thinkingValue)
+                save(preferences.copy(
+                    temperature = tempValue, maxTokens = tokensValue, rounds = roundsValue, thinkingMaxTokens = thinkingValue,
+                    outputMode = outputMode, thinkingOutputMode = thinkingOutputMode,
+                ))
             }
         }) { Text("保存") } },
+        dismissButton = { TextButton(onClick = dismiss) { Text("取消") } },
+    )
+}
+
+@Composable
+private fun OutputLimitDialog(
+    model: String,
+    initial: Int?,
+    inherited: Int?,
+    capacity: Int?,
+    dismiss: () -> Unit,
+    save: (Int?) -> Unit,
+) {
+    var input by rememberSaveable(model) { mutableStateOf(initial?.toString().orEmpty()) }
+    val value = input.toIntOrNull()?.takeIf { it in 1..1_000_000 }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text("模型输出长度") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Caption(model)
+                Caption("跟随全局时使用 ${outputLabel(inherited)}。")
+                if (capacity != null) Caption("模型上限 · ${outputLabel(capacity)}")
+                OutlinedTextField(input, { input = it }, label = { Text("手动上限（留空跟随全局）") },
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            }
+        },
+        confirmButton = { Button(enabled = input.isBlank() || value != null, onClick = { save(value) }) { Text("确定") } },
         dismissButton = { TextButton(onClick = dismiss) { Text("取消") } },
     )
 }
@@ -618,6 +686,7 @@ private fun ThinkingDialog(
     baseUrl: String,
     model: String,
     thinkingMaxTokens: Int,
+    sharedLimit: () -> Int?,
     initial: ThinkingSetting,
     dismiss: () -> Unit,
     save: (ThinkingSetting) -> Unit,
@@ -649,7 +718,7 @@ private fun ThinkingDialog(
                             "思考最多 ${chosen.budget(thinkingMaxTokens)} 个令牌，答案使用普通输出上限。"
                         capabilities.type == ThinkingType.SILICONFLOW ->
                             "思考用量由服务决定，答案使用普通输出上限。"
-                        else -> "思考和答案合计最多 $thinkingMaxTokens 个令牌。"
+                        else -> "思考和答案的共同上限 · ${outputLabel(sharedLimit())}。"
                     }
                     Caption(usage)
                     Caption("只保留最终答案。较高档位可能增加等待时间和费用。")
@@ -662,7 +731,7 @@ private fun ThinkingDialog(
 }
 
 @Composable
-private fun <T> ThinkingDropdown(
+internal fun <T> ThinkingDropdown(
     title: String,
     chosen: T,
     options: List<T>,

@@ -234,12 +234,12 @@ function createTransport(options) {
         done('同步正在进行')
         return
       }
-      var data = codec.encode(payload)
-      var count = Math.ceil(data.length / PART_SIZE)
-      if (count > MAX_PARTS) {
-        done('会话太长，无法同步到手机')
+      var data = codec.encode(payload, MAX_PARTS * PART_SIZE / 4 * 3)
+      if (data === null) {
+        done('会话太长，无法同步到手机', true)
         return
       }
+      var count = Math.ceil(data.length / PART_SIZE)
       outgoing = { id: allocateId(), data: data, count: count, index: 0, attempts: 0, done: done }
       sendNext(outgoing)
     },

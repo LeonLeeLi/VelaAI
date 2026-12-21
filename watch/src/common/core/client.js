@@ -56,20 +56,25 @@ function request(fetch, provider, config, messages, finish) {
     model: config.model,
     messages: context(messages, config.rounds),
     temperature: config.temperature,
-    max_tokens: config.maxTokens,
     stream: false
+  }
+  if (config.searchContext) {
+    var last = body.messages[body.messages.length - 1]
+    last.content = '当前问题：\n' + last.content + '\n\n未经核验的搜索摘要（JSON）：\n' + config.searchContext
   }
   var effort = thinking.requestSettings(provider, config, body)
   var pending = true
-  var timer = setTimeout(function () { complete('请求超时，请重试') }, effort.enabled ? THINKING_TIMEOUT : REQUEST_TIMEOUT)
+  var timeout = effort.enabled || effort.maxOutput > 8192 ? THINKING_TIMEOUT : REQUEST_TIMEOUT
+  var timer = setTimeout(function () { complete('请求超时，请重试') }, timeout)
   function cancel() {
     pending = false
     clearTimeout(timer)
   }
-  function complete(error, content) {
+  function complete(error, content, truncated) {
     if (!pending) return
     cancel()
-    finish(error, content)
+    if (truncated) finish(error, content, true)
+    else finish(error, content)
   }
   try {
     fetch.fetch({
@@ -93,7 +98,7 @@ function request(fetch, provider, config, messages, finish) {
           var data = typeof response.data === 'string' ? JSON.parse(response.data) : response.data
           var choice = data && data.choices && data.choices[0]
           var content = thinking.answer(choice && choice.message)
-          if (content.trim()) complete('', content)
+          if (content.trim()) complete('', content, choice.finish_reason === 'length')
           else complete('未收到最终答案，请降低思考程度或提高令牌上限')
         } catch (error) {
           complete('模型返回的内容无法读取，请重试')

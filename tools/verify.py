@@ -10,7 +10,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = 'com.leonlee.velaai'
-VERSION = '1.0.0'
+VERSION = '1.1.0'
 WATCH = ROOT / f'watch/dist/{PACKAGE}.debug.{VERSION}.rpk'
 PHONE = ROOT / 'android/app/build/outputs/apk/debug/app-debug.apk'
 SDK = Path(os.getenv('ANDROID_HOME') or os.getenv('ANDROID_SDK_ROOT') or Path.home() / 'Android/Sdk')

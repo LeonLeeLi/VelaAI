@@ -15,9 +15,12 @@ class InteropTest {
     @Test(timeout = 15000)
     fun passesEffortAndReturnsOnlyTheFinalAnswer() = exchange(true)
 
-    private fun exchange(thinking: Boolean) {
+    @Test(timeout = 15000)
+    fun searchesWithAuthorizedKeyAndModelLimit() = exchange(true, true)
+
+    private fun exchange(thinking: Boolean, search: Boolean = false) {
         val harness = File("../../tests/watch-peer.mjs").canonicalFile
-        val process = ProcessBuilder("node", harness.path, if (thinking) "thinking" else "legacy")
+        val process = ProcessBuilder("node", harness.path, if (search) "search" else if (thinking) "thinking" else "legacy")
             .redirectError(ProcessBuilder.Redirect.INHERIT).start()
         val reader = process.inputStream.bufferedReader(Charsets.UTF_8)
         val writer = process.outputStream.bufferedWriter(Charsets.UTF_8)
@@ -35,7 +38,10 @@ class InteropTest {
         val phone = CompanionState(
             providers = listOf(Provider("test", "示例", "https://models.example.invalid/v1", listOf("demo"),
                 thinking = settings)),
-            preferences = Preferences(phrases = List(80) { "快捷短语 $it" }, thinkingMaxTokens = 3072),
+            preferences = Preferences(phrases = List(80) { "快捷短语 $it" }, thinkingMaxTokens = 3072,
+                thinkingOutputMode = OutputMode.MANUAL,
+                modelOutputLimits = if (search) mapOf("test" to mapOf("demo" to 393216)) else emptyMap()),
+            searchProviders = if (search) listOf(SearchProvider(SearchService.TAVILY, hasKey = true)) else emptyList(),
             deviceGrants = setOf("watch"),
         )
         val parts = WireProtocol.parts(configurationPayload(phone, "watch") { UUID.randomUUID().toString() })
@@ -62,6 +68,7 @@ class InteropTest {
                         if (payload.getString("kind") == "history") {
                             assertTrue(frame.getInt("n") > 1)
                             assertTrue(!payload.toString().contains("模拟推理"))
+                            assertTrue(!payload.toString().contains("测试摘要"))
                             assertTrue(!payload.toString().contains("reasoning_content"))
                             val chats = payload.objectArray("chats").map { it.toConversation() }
                             state = mergeHistory(state, chats, payload.stringArray("deleted"))

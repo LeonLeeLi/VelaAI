@@ -556,3 +556,165 @@ test('长回答按标点分段，不截断表情，简化标记时保留正文',
   assert.ok(parts.every(part => part.length <= 300 && !/[\ud800-\udbff]$/.test(part)))
   assert.equal(paragraphs('## 标题\n**重点**和`代码`').join(''), '标题\n重点和代码')
 })
+
+const withSearch = {
+  ...config,
+  search: {
+    defaultProvider: 'tavily', maxResults: 4,
+    providers: ['tavily', 'exa', 'deepseek'].map(id => ({
+      id, baseUrl: 'https://example.invalid/' + id, key: 'fixture-' + id
+    }))
+  }
+}
+
+function searchHit(req) {
+  req.success({ code: 200, data: { results: [{ url: 'https://example.invalid/doc', content: '当次检索摘要' }] } })
+}
+
+test('旧版默认上限自动迁移，按模型过滤覆盖值及未知属性', async () => {
+  const [createCore] = await modules
+  const core = createCore(memory({ ...config, maxTokens: 512, thinkingMaxTokens: 4096,
+    modelOutputLimits: { service: { small: 393216, large: 0, invalid: 1024 }, unknown: { small: 25 } } }))
+  core.init()
+  assert.equal(core.config.outputMode, 'auto')
+  assert.equal(core.config.thinkingOutputMode, 'auto')
+  assert.deepEqual(JSON.parse(JSON.stringify(core.config.modelOutputLimits)), { service: { small: 393216 } })
+  core.destroy()
+  const manual = createCore(memory({ ...config, thinkingMaxTokens: 8192 }))
+  manual.init()
+  assert.equal(manual.config.outputMode, 'manual')
+  assert.equal(manual.config.thinkingOutputMode, 'manual')
+  manual.destroy()
+})
+
+test('搜索选择重启后保留，默认值改变时更新，服务撤销时停止请求并关闭联网', async () => {
+  const [createCore] = await modules
+  const store = memory(withSearch)
+  const first = createCore(store)
+  first.init()
+  assert.equal(first.searchEnabled, false)
+  first.toggleSearch()
+  first.selectSearch('exa')
+  first.destroy()
+  const remote = phone()
+  const sent = []
+  const core = createCore({ ...store, interconnect: remote.interconnect, fetch: { fetch(req) { sent.push(req) } } })
+  core.init()
+  remote.configure(withSearch)
+  assert.equal(core.searchId, 'exa')
+  assert.equal(core.searchEnabled, true)
+  remote.configure({ ...config, search: { ...withSearch.search, defaultProvider: 'deepseek' } })
+  assert.equal(core.searchId, 'deepseek')
+  core.send('天气')
+  remote.configure({ ...config, search: { ...withSearch.search, providers: withSearch.search.providers.slice(0, 2) } })
+  assert.equal(core.busy, false)
+  assert.equal(core.searchEnabled, false)
+  searchHit(sent[0])
+  assert.equal(sent.length, 1)
+  core.toggleSearch()
+  core.retry()
+  core.clearKeys()
+  assert.equal(core.busy, false)
+  assert.equal(core.searchEnabled, false)
+  remote.configure(withSearch)
+  assert.equal(core.config.search.providers.length, 0)
+  assert.doesNotMatch(store.values.get('velaai.config.v1'), /fixture-/)
+  core.destroy()
+})
+
+test('重新生成使用新选择和同一问题，失败或取消保留旧答案，成功仅替换末条', async () => {
+  const [createCore] = await modules
+  const store = memory(withSearch)
+  const sent = []
+  const core = createCore({ ...store, fetch: { fetch(req) { sent.push(req) } } })
+  core.init()
+  core.send('前一轮')
+  answer(sent.shift(), '上下文')
+  core.send('当前问题')
+  answer(sent.shift(), '原答')
+  const before = core.chats[0]
+  core.toggleSearch()
+  core.regenerate()
+  assert.equal(core.pendingId, before.id)
+  assert.match(core.progress, /搜索/)
+  const canceled = sent.shift()
+  core.cancel()
+  searchHit(canceled)
+  assert.equal(sent.length, 0)
+  assert.equal(core.chats[0], before)
+  core.regenerate()
+  sent.shift().success({ code: 200, data: { results: [] } })
+  assert.match(core.error, /搜索/)
+  assert.equal(core.chats[0], before)
+  core.selectModel('service', 'large')
+  core.regenerate()
+  core.selectModel('service', 'small')
+  const req = sent.shift()
+  assert.equal(JSON.parse(req.data).query, '当前问题')
+  assert.doesNotMatch(req.data, /前一轮|原答|上下文/)
+  searchHit(req)
+  assert.match(core.progress, /思考/)
+  const model = sent.shift()
+  assert.equal(JSON.parse(model.data).model, 'large')
+  assert.match(model.data, /当次检索摘要/)
+  assert.match(model.data, /上下文/)
+  assert.doesNotMatch(model.data, /原答/)
+  model.success({ code: 500 })
+  assert.equal(core.chats[0], before)
+  core.regenerate()
+  searchHit(sent.shift())
+  model.success({ code: 200, data: {} })
+  sent.shift().success({ code: 200, data: { choices: [{ finish_reason: 'length', message: { content: '<think>推理</think>新答' } }] } })
+  assert.equal(core.pendingId, '')
+  assert.deepEqual(core.chats[0].messages.map(m => m.content), ['前一轮', '上下文', '当前问题', '新答'])
+  assert.ok(core.chats[0].updated > before.updated)
+  assert.doesNotMatch([...store.files.values()].join(''), /当次检索摘要|推理/)
+  core.destroy()
+  const restored = createCore(store)
+  restored.init()
+  assert.equal(restored.chats[0].messages.at(-1).truncated, true)
+  restored.destroy()
+})
+
+test('搜索失败时停止，关闭联网重试复用问题，模型迟到回调不得覆盖答案', async () => {
+  const [createCore] = await modules
+  const sent = []
+  const core = createCore({ ...memory(withSearch), fetch: { fetch(req) { sent.push(req) } } })
+  core.init()
+  core.toggleSearch()
+  core.send('查询')
+  sent.shift().success({ code: 429 })
+  assert.equal(sent.length, 0)
+  assert.equal(core.busy, false)
+  core.toggleSearch()
+  core.retry()
+  const stale = sent.shift()
+  core.cancel()
+  core.retry()
+  answer(stale, '迟到')
+  assert.equal(core.busy, true)
+  answer(sent.shift(), '回答')
+  assert.deepEqual(core.chats[0].messages.map(m => m.content), ['查询', '回答'])
+  core.destroy()
+})
+
+test('超出蓝牙单次载荷的会话保留待同步标记，其他会话继续传输', async () => {
+  const [createCore, codec] = await modules
+  const data = { text: '中文🌇' }
+  const bytes = Buffer.byteLength(JSON.stringify(data))
+  assert.equal(codec.encode(data, bytes - 1), null)
+  assert.equal(codec.encode(data, bytes), codec.encode(data))
+  const store = memory(config)
+  const remote = phone()
+  const chats = ['big', 'normal'].map((id, i) => ({ id, title: id, updated: 3 - i,
+    messages: [{ role: 'user', content: i ? '普通' : '大'.repeat(660000) }] }))
+  store.files.set('internal://files/velaai-history-0.json', JSON.stringify({ v: 1, revision: 1, chats, dirty: ['big', 'normal'] }))
+  const core = createCore({ ...store, interconnect: remote.interconnect })
+  core.init()
+  remote.configure(config)
+  await until(() => core.status.includes('太长'))
+  assert.deepEqual(remote.payloads.map(p => p.kind), ['history', 'done'])
+  assert.equal(remote.payloads[0].chats[0].id, 'normal')
+  assert.deepEqual(JSON.parse(store.files.get('internal://files/velaai-history-1.json')).dirty, ['big'])
+  core.destroy()
+})

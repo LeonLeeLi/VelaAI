@@ -1,3 +1,5 @@
+import search from '../search/index.js'
+
 var VERSION = 1
 var CONFIG_KEY = 'velaai.config.v1'
 var HISTORY_KEY = 'velaai.history.v1'
@@ -42,10 +44,17 @@ function thinkingSettings(models, source) {
   return settings
 }
 
+function outputMode(mode, value, oldDefault) {
+  if (mode === 'manual' || mode === 'auto') return mode
+  return value === oldDefault ? 'auto' : 'manual'
+}
+
 function normalizeConfig(data, clearKeys) {
   var source = data || {}
   var config = {
     providers: [],
+    search: search.normalize(source.search, clearKeys),
+    modelOutputLimits: Object.create(null),
     providerId: typeof source.providerId === 'string' ? source.providerId : '',
     model: typeof source.model === 'string' ? source.model : '',
     temperature: numberOr(source.temperature, 0.7, 0, 2, false),
@@ -54,10 +63,23 @@ function normalizeConfig(data, clearKeys) {
     rounds: numberOr(source.rounds, 6, 0, 1000, true),
     phrases: stringList(source.phrases)
   }
+  config.outputMode = outputMode(source.outputMode, config.maxTokens, 512)
+  config.thinkingOutputMode = outputMode(source.thinkingOutputMode, config.thinkingMaxTokens, 4096)
   if (Array.isArray(source.providers)) {
     source.providers.forEach(function (provider) {
       if (!provider || typeof provider.id !== 'string' || !provider.id || providerFor(config, provider.id)) return
       var models = stringList(provider.models)
+      var limits = source.modelOutputLimits
+      if (limits && Object.prototype.hasOwnProperty.call(limits, provider.id)) {
+        var entries = limits[provider.id]
+        var selectedLimits = Object.create(null)
+        models.forEach(function (model) {
+          if (!entries || !Object.prototype.hasOwnProperty.call(entries, model)) return
+          var limit = numberOr(entries[model], 0, 1, 1000000, true)
+          if (limit) selectedLimits[model] = limit
+        })
+        if (Object.keys(selectedLimits).length) config.modelOutputLimits[provider.id] = selectedLimits
+      }
       config.providers.push({
         id: provider.id,
         name: typeof provider.name === 'string' ? provider.name : provider.id,

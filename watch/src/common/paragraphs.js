@@ -22,3 +22,18 @@ export default function paragraphs(text) {
   }
   return parts
 }
+
+const PAGE_SIZE = 520
+
+// 每次只读取当前页。分页位置使用原文的 UTF-16 偏移，避免拆开代理对。
+export function answerPage(text, start) {
+  let end = Math.min(start + PAGE_SIZE, text.length)
+  if (end < text.length) {
+    let stop = end
+    while (stop > end - 100 && '。！？；.!?\n '.indexOf(text[stop - 1]) === -1) stop--
+    if (stop > end - 100) end = stop
+    const unit = text.charCodeAt(end - 1)
+    if (unit >= 0xd800 && unit <= 0xdbff) end--
+  }
+  return { end, parts: paragraphs(text.slice(start, end)) }
+}

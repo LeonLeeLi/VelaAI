@@ -156,7 +156,7 @@ private fun CompanionApp(
                 editing -> ProviderEditor(
                     provider = activeProvider,
                     repository = repository,
-                    thinkingMaxTokens = state.preferences.thinkingMaxTokens,
+                    preferences = state.preferences,
                     onBack = { providerId = null },
                     notify = ::notify,
                 )
@@ -188,6 +188,7 @@ private fun CompanionApp(
                         )
                         Page.PROVIDERS -> ProvidersPage(
                             state = state,
+                            repository = repository,
                             editProvider = { providerId = it },
                             updatePreferences = { update -> perform { repository.updatePreferences(update) } },
                         )

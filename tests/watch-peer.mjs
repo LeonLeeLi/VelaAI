@@ -8,7 +8,8 @@ const link = {
   send({ data }) { process.stdout.write(JSON.stringify(data) + '\n') }
 }
 const question = '腕上问答 · 你好'
-const thinking = process.argv[2] === 'thinking'
+const search = process.argv[2] === 'search'
+const thinking = search || process.argv[2] === 'thinking'
 const core = createCore({
   storage: {
     get({ success }) { success('') },
@@ -18,14 +19,23 @@ const core = createCore({
   network: { getType({ success }) { success({ type: 'bluetooth' }) } },
   fetch: {
     fetch(req) {
+      if (search && req.url === 'https://api.tavily.com/search') {
+        assert.equal(JSON.parse(req.data).query, question)
+        assert.ok(req.header.Authorization.startsWith('Bearer '))
+        req.success({ code: 200, data: { results: [{ url: 'https://example.invalid/', content: '测试摘要' }] } })
+        return
+      }
       assert.equal(req.url, 'https://models.example.invalid/v1/chat/completions')
       const body = JSON.parse(req.data)
       assert.equal(body.model, 'demo')
-      assert.equal(body.messages.at(-1).content, question)
+      if (search) {
+        assert.ok(body.messages.at(-1).content.includes(question))
+        assert.ok(body.messages.at(-1).content.includes('测试摘要'))
+      } else assert.equal(body.messages.at(-1).content, question)
       if (thinking) {
         assert.deepEqual(body.thinking, { type: 'enabled' })
         assert.equal(body.reasoning_effort, 'high')
-        assert.equal(body.max_tokens, 3072)
+        assert.equal(body.max_tokens, search ? 393216 : 3072)
         assert.equal(body.messages[0].role, 'system')
       } else {
         assert.equal(body.messages.length, 1)
@@ -45,6 +55,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (line === 'ask') {
     assert.equal(core.networkType, 'bluetooth')
     assert.equal(core.config.phrases.length, 80)
+    if (search) core.toggleSearch()
     core.send(question)
   } else if (line === 'quit') {
     core.destroy()

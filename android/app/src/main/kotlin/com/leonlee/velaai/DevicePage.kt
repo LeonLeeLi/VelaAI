@@ -166,7 +166,7 @@ internal fun DevicePage(
                     )
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Caption("启用后，手表可直接使用你配置的模型。")
+                Caption("启用后，手表可直接使用你配置的模型和搜索服务。")
             }
         }
     }
@@ -175,7 +175,7 @@ internal fun DevicePage(
         AlertDialog(
             onDismissRequest = { consent = false },
             title = { Text("向手表发送 API 密钥？") },
-            text = { Text("启用后，VelaAI 将通过小米运动健康把提供方设置和 API 密钥发送给「${selected.name}」。手表本地存储保护有限，密钥可用于发起计费请求，建议使用专用限额密钥。") },
+            text = { Text("启用后，VelaAI 将通过小米运动健康把聊天和搜索提供方的配置及 API 密钥发送给「${selected.name}」。手表本地存储保护有限，密钥可用于发起计费请求，建议使用专用限额密钥。") },
             confirmButton = {
                 Button(onClick = { consent = false; setGrant(selected.id, true) }) { Text("授权并同步") }
             },

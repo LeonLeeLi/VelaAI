@@ -22,6 +22,11 @@ data class Preferences(
     val rounds: Int = 6,
     val phrases: List<String> = listOf("帮我总结", "翻译成中文", "帮我解释"),
     val thinkingMaxTokens: Int = DEFAULT_THINKING_MAX_TOKENS,
+    val outputMode: OutputMode = OutputMode.AUTO,
+    val thinkingOutputMode: OutputMode = OutputMode.AUTO,
+    val modelOutputLimits: Map<String, Map<String, Int>> = emptyMap(),
+    val searchDefaultProvider: String = "",
+    val searchMaxResults: Int = 5,
 )
 
 data class Message(val role: String, val content: String)
@@ -47,6 +52,7 @@ data class CompanionState(
     val edits: Map<String, HistoryEdit> = emptyMap(),
     val deviceGrants: Set<String> = emptySet(),
     val lastSync: Map<String, Long> = emptyMap(),
+    val searchProviders: List<SearchProvider> = emptyList(),
 )
 
 internal fun normalizeBaseUrl(value: String): String {
@@ -97,20 +103,31 @@ internal fun Preferences.toJson() = JSONObject()
     .put("rounds", rounds)
     .put("phrases", JSONArray(phrases))
     .put("thinkingMaxTokens", thinkingMaxTokens)
+    .put("outputMode", outputMode.id)
+    .put("thinkingOutputMode", thinkingOutputMode.id)
+    .put("modelOutputLimits", JSONObject(modelOutputLimits))
+    .put("searchDefaultProvider", searchDefaultProvider)
+    .put("searchMaxResults", searchMaxResults)
 
-internal fun JSONObject.toPreferences() = Preferences(
-    providerId = optString("providerId"),
-    model = optString("model"),
-    temperature = optDouble("temperature", 0.7),
-    maxTokens = optInt("maxTokens", 512),
-    rounds = optInt("rounds", 6),
-    phrases = if (has("phrases")) stringArray("phrases") else Preferences().phrases,
-    thinkingMaxTokens = (opt("thinkingMaxTokens") as? Number)?.let { number ->
-        number.toInt().takeIf {
-            it in MIN_THINKING_MAX_TOKENS..MAX_THINKING_MAX_TOKENS && it.toDouble() == number.toDouble()
-        }
-    } ?: DEFAULT_THINKING_MAX_TOKENS,
-)
+internal fun JSONObject.toPreferences(): Preferences {
+    val ordinaryLimit = readOutputLimit(opt("maxTokens")) ?: 512
+    val thinkingLimit = readOutputLimit(opt("thinkingMaxTokens"), MIN_THINKING_MAX_TOKENS) ?: DEFAULT_THINKING_MAX_TOKENS
+    val modelLimits = optJSONObject("modelOutputLimits")
+    return Preferences(
+        providerId = optString("providerId"),
+        model = optString("model"),
+        temperature = optDouble("temperature", 0.7),
+        maxTokens = ordinaryLimit,
+        rounds = optInt("rounds", 6),
+        phrases = if (has("phrases")) stringArray("phrases") else Preferences().phrases,
+        thinkingMaxTokens = thinkingLimit,
+        outputMode = readOutputMode(optString("outputMode"), ordinaryLimit, 512),
+        thinkingOutputMode = readOutputMode(optString("thinkingOutputMode"), thinkingLimit, DEFAULT_THINKING_MAX_TOKENS),
+        modelOutputLimits = modelLimits?.keys()?.asSequence()?.associateWith { modelLimits.optJSONObject(it).toModelLimits() }.orEmpty(),
+        searchDefaultProvider = searchService(optString("searchDefaultProvider"))?.id.orEmpty(),
+        searchMaxResults = (opt("searchMaxResults") as? Number)?.let { it.toInt().takeIf { value -> value in 1..10 && value.toDouble() == it.toDouble() } } ?: 5,
+    )
+}
 
 internal fun mergeHistory(
     state: CompanionState,
@@ -149,6 +166,9 @@ internal fun configurationPayload(state: CompanionState, deviceId: String, keyFo
                 .put("models", JSONArray(provider.models))
                 .withThinking(provider.thinking, provider.models)
         }))
+    config.remove("searchDefaultProvider")
+    config.remove("searchMaxResults")
+    config.put("search", state.searchPayload(authorized, keyFor))
     val edits = state.edits.map { (id, edit) ->
         JSONObject().put("id", id).apply {
             edit.title?.let { put("title", it) }
@@ -164,5 +184,9 @@ internal fun Preferences.keepValidSelection(providers: List<Provider>): Preferen
     return copy(
         providerId = chosen?.id.orEmpty(),
         model = chosen?.models?.firstOrNull { it == model } ?: chosen?.models?.firstOrNull().orEmpty(),
+        modelOutputLimits = providers.mapNotNull { provider ->
+            val limits = modelOutputLimits[provider.id]?.filterKeys { it in provider.models }.orEmpty()
+            if (limits.isEmpty()) null else provider.id to limits
+        }.toMap(),
     )
 }

@@ -13,8 +13,8 @@ android {
         applicationId = "com.leonlee.velaai"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.0.0"
+        versionCode = 4
+        versionName = "1.1.0"
     }
 
     val developmentKeystore = rootProject.file("../.local/signing/debug.p12")

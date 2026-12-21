@@ -1,3 +1,4 @@
+import search from '../search/index.js'
 import client from './client.js'
 import state from './state.js'
 import thinking from './thinking.js'
@@ -30,7 +31,9 @@ function cleanChat(chat) {
     return message && (message.role === 'user' || message.role === 'assistant') &&
       typeof message.content === 'string'
   }).map(function (message) {
-    return { role: message.role, content: message.content }
+    var item = { role: message.role, content: message.content }
+    if (message.role === 'assistant' && message.truncated === true) item.truncated = true
+    return item
   })
   return {
     id: chat.id,
@@ -85,6 +88,14 @@ function createCore(options) {
     chats: [],
     activeId: '',
     busy: false,
+    pendingId: '',
+    progress: '',
+    searchEnabled: false,
+    searchId: '',
+    toggleSearch: toggleSearch,
+    selectSearch: selectSearch,
+    regenerate: regenerate,
+    cancel: cancel,
     error: '',
     status: '等待手机连接',
     networkType: 'unknown',
@@ -171,6 +182,9 @@ function createCore(options) {
       if (configRecord) {
         keysCleared = configRecord.keysCleared === true
         core.config = state.normalizeConfig(configRecord.config, keysCleared)
+        var saved = serviceFor(core.config, configRecord.searchId)
+        core.searchId = saved ? saved.id : core.config.search.defaultProvider
+        core.searchEnabled = Boolean(saved && configRecord.searchEnabled === true)
         if (Array.isArray(configRecord.effortOverrides)) {
           effortOverrides = validOverrides(configRecord.effortOverrides, core.config)
         }
@@ -204,6 +218,8 @@ function createCore(options) {
   function saveConfig() {
     store.saveConfig({
       config: core.config,
+      searchId: core.searchId,
+      searchEnabled: core.searchEnabled,
       effortOverrides: effortOverrides,
       keysCleared: keysCleared,
       phoneProviderId: phoneProviderId,
@@ -276,6 +292,32 @@ function createCore(options) {
     return changed
   }
 
+  function serviceFor(config, id) {
+    var services = config.search.providers
+    for (var i = 0; i < services.length; i++) {
+      if (services[i].id === id) return services[i]
+    }
+    return null
+  }
+
+  function toggleSearch() {
+    if (!core.ready || disposed) return
+    if (!serviceFor(core.config, core.searchId)) {
+      setError('请在手机上配置并同步联网搜索服务')
+      return
+    }
+    core.searchEnabled = !core.searchEnabled
+    saveConfig()
+    notify()
+  }
+
+  function selectSearch(id) {
+    if (!core.ready || disposed || !serviceFor(core.config, id)) return
+    core.searchId = id
+    saveConfig()
+    notify()
+  }
+
   function applyConfig(incoming) {
     var next = state.normalizeConfig(incoming, keysCleared)
     var samePhoneDefault = phoneProviderId === next.providerId && phoneModel === next.model
@@ -286,6 +328,20 @@ function createCore(options) {
       next.model = core.config.model
     }
     if (samePhoneDefault && JSON.stringify(core.config) === JSON.stringify(next)) return
+    var selected = serviceFor(next, core.searchId)
+    var previous = serviceFor(core.config, core.searchId)
+    if (!selected || !previous || selected.baseUrl !== previous.baseUrl) core.searchEnabled = false
+    if (!selected || core.config.search.defaultProvider !== next.search.defaultProvider) {
+      core.searchId = next.search.defaultProvider
+    }
+    if (pendingRequest) {
+      var provider = state.providerFor(next, pendingRequest.provider.id)
+      var service = pendingRequest.service
+      var updated = service && serviceFor(next, service.id)
+      if (!provider || provider.models.indexOf(pendingRequest.model) === -1 ||
+          provider.key !== pendingRequest.provider.key || provider.baseUrl !== pendingRequest.provider.baseUrl ||
+          (service && (!updated || updated.key !== service.key || updated.baseUrl !== service.baseUrl))) cancelRequest()
+    }
     effortOverrides = validOverrides(effortOverrides, next)
     core.config = next
     saveConfig()
@@ -368,6 +424,9 @@ function createCore(options) {
 
   function clearKeys() {
     if (!core.ready || disposed) return
+    cancelRequest()
+    core.searchEnabled = false
+    core.searchId = ''
     keysCleared = true
     core.config = state.normalizeConfig(core.config, true)
     saveConfig()
@@ -420,33 +479,50 @@ function createCore(options) {
     if (provider) startRequest(provider, chat, false)
   }
 
-  function startRequest(provider, chat, saveBeforeRequest) {
+  function regenerate() {
+    if (!core.ready || disposed || core.busy) return
+    var chat = chatFor(core.activeId)
+    if (!chat) return
+    var n = chat.messages.length
+    if (n < 2 || chat.messages[n - 2].role !== 'user' || chat.messages[n - 1].role !== 'assistant') return
+    var provider = providerForRequest()
+    if (provider) startRequest(provider, chat, false, true)
+  }
+
+  function startRequest(provider, chat, saveBeforeRequest, replacing) {
+    var config = core.config
+    var messages = replacing ? chat.messages.slice(0, -1) : chat.messages
+    var service = core.searchEnabled ? serviceFor(config, core.searchId) : null
     var requestConfig = {
-      model: core.config.model, rounds: core.config.rounds, temperature: core.config.temperature,
-      maxTokens: core.config.maxTokens, thinkingMaxTokens: core.config.thinkingMaxTokens,
-      effort: thinkingOptions().effort
+      providerId: provider.id, model: config.model, rounds: config.rounds, temperature: config.temperature,
+      maxTokens: config.maxTokens, thinkingMaxTokens: config.thinkingMaxTokens,
+      outputMode: config.outputMode, thinkingOutputMode: config.thinkingOutputMode,
+      modelOutputLimits: config.modelOutputLimits, effort: thinkingOptions().effort
     }
-    var job = { id: chat.id, cancel: null }
+    var job = { id: chat.id, model: config.model, provider: provider, service: service, cancel: null }
     pendingRequest = job
+    core.pendingId = job.id
     core.busy = true
+    core.progress = service ? '正在联网搜索…' : '正在思考…'
     core.error = ''
     if (saveBeforeRequest) saveHistory()
     notify()
 
-    function complete(error, content) {
+    function complete(error, content, truncated) {
       if (disposed || pendingRequest !== job) return
-      pendingRequest = null
-      core.busy = false
+      cancelRequest()
       if (error) {
         if (core.activeId === job.id) core.error = error
       } else {
         var current = chatFor(job.id)
         if (current) {
+          var answer = { role: 'assistant', content: content }
+          if (truncated) answer.truncated = true
           replaceChat({
             id: current.id,
             title: current.title,
             updated: Math.max(Date.now(), current.updated + 1),
-            messages: current.messages.concat([{ role: 'assistant', content: content }])
+            messages: messages.concat([answer])
           })
           saveHistory()
         }
@@ -455,12 +531,24 @@ function createCore(options) {
       pushChanges()
     }
 
-    if (disposed || pendingRequest !== job) return
-    if (core.networkType === 'none') {
-      complete('手表没有网络连接，请连接后重试')
-      return
+    function askModel(error, context) {
+      if (disposed || pendingRequest !== job) return
+      if (error) return complete(error)
+      if (service) {
+        requestConfig.searchContext = context
+        core.progress = '正在思考…'
+        notify()
+      }
+      if (pendingRequest === job) job.cancel = client.request(options.fetch, provider, requestConfig, messages, complete)
     }
-    job.cancel = client.request(options.fetch, provider, requestConfig, chat.messages, complete)
+
+    if (disposed || pendingRequest !== job) return
+    if (core.networkType === 'none') return complete('手表没有网络连接，请连接后重试')
+    if (!service) return askModel()
+    var stop = search.request(options.fetch, service, messages[messages.length - 1].content,
+      config.search.maxResults, askModel)
+    // 同步返回搜索结果时，模型请求可能已接管取消操作。
+    if (pendingRequest === job && !job.cancel) job.cancel = stop
   }
 
   function cancelRequest() {
@@ -468,7 +556,16 @@ function createCore(options) {
     var job = pendingRequest
     pendingRequest = null
     core.busy = false
+    core.pendingId = ''
+    core.progress = ''
     if (job.cancel) job.cancel()
+  }
+
+  function cancel() {
+    if (!pendingRequest || disposed) return
+    cancelRequest()
+    notify()
+    pushChanges()
   }
 
   function stopHelloTimer() {
@@ -586,15 +683,20 @@ function createCore(options) {
       transport.sendPayload({ kind: 'done' }, finishRound)
       return
     }
-    transport.sendPayload(payload, function (error) {
-      if (error) {
-        finishRound(error)
-      } else {
-        syncTimer = setTimeout(function () {
-          syncTimer = null
-          sendRoundPart(round)
-        }, 0)
+    transport.sendPayload(payload, function (error, oversized) {
+      if (disposed || syncRun !== round) return
+      if (oversized && payload.chats.length) {
+        var id = payload.chats[0].id
+        delete round.captured[id]
+        if (!dirty[id]) markChanged(id)
+        round.skipped = true
+      } else if (error) {
+        return finishRound(error)
       }
+      syncTimer = setTimeout(function () {
+        syncTimer = null
+        sendRoundPart(round)
+      }, 0)
     })
   }
 
@@ -614,8 +716,8 @@ function createCore(options) {
           cleared = true
         }
       })
-      if (cleared) saveHistory()
-      if (!waitingConfig && !configPending) setStatus('已同步')
+      if (cleared || round.skipped) saveHistory()
+      if (!waitingConfig && !configPending) setStatus(round.skipped ? '部分会话太长，未同步' : '已同步')
     }
     if (configPending) scheduleRound()
     else if (manualPending && transport.isConnected()) {

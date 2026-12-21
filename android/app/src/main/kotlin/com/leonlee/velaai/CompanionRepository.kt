@@ -28,6 +28,7 @@ class CompanionRepository(context: Context) {
     private data class StoredState(
         val state: CompanionState = CompanionState(),
         val encryptedKeys: Map<String, String> = emptyMap(),
+        val encryptedSearchKeys: Map<SearchService, String> = emptyMap(),
     )
 
     private val file = AtomicFile(File(context.filesDir, "companion.json"))
@@ -44,7 +45,7 @@ class CompanionRepository(context: Context) {
 
     suspend fun load() = access { }
 
-    suspend fun saveProvider(provider: Provider, newKey: String, clearKey: Boolean) =
+    suspend fun saveProvider(provider: Provider, newKey: String, clearKey: Boolean, limits: Map<String, Int>? = null) =
         mutate(configChanged = true) { current ->
             val keys = current.encryptedKeys.toMutableMap()
             when {
@@ -58,10 +59,13 @@ class CompanionRepository(context: Context) {
             val providers = current.state.providers.toMutableList()
             val previous = providers.indexOfFirst { it.id == saved.id }
             if (previous == -1) providers.add(saved) else providers[previous] = saved
+            val preferences = current.state.preferences.let {
+                if (limits == null) it else it.copy(modelOutputLimits = it.modelOutputLimits + (provider.id to limits))
+            }
             current.copy(
                 state = current.state.copy(
                     providers = providers,
-                    preferences = current.state.preferences.keepValidSelection(providers),
+                    preferences = preferences.keepValidSelection(providers),
                 ),
                 encryptedKeys = keys,
             )
@@ -80,6 +84,49 @@ class CompanionRepository(context: Context) {
 
     suspend fun apiKey(id: String): String = access { current ->
         current.encryptedKeys[id]?.let { vault.decrypt(id, it) }.orEmpty()
+    }
+
+    suspend fun saveSearchProvider(provider: SearchProvider, newKey: String, clearKey: Boolean) =
+        mutate(configChanged = true) { current ->
+            val endpoint = normalizeSearchEndpoint(provider.baseUrl)
+            val previous = current.state.searchProviders.firstOrNull { it.service == provider.service }
+            val keys = current.encryptedSearchKeys.toMutableMap()
+            val reuse = provider.reuseProviderId.isNotEmpty()
+            if (reuse) {
+                require(provider.copy(baseUrl = endpoint).credentialId(current.state.providers) != null) {
+                    "只能在官方 DeepSeek 搜索地址复用已启用的官方 DeepSeek 密钥。"
+                }
+            }
+            require(previous == null || previous.baseUrl == endpoint || previous.service !in keys ||
+                newKey.isNotBlank() || clearKey
+            ) { "搜索地址已变化，请重新输入密钥或清除旧密钥。" }
+
+            val trimmed = newKey.trim()
+            require(trimmed.all { it.code in 0x21..0x7e }) { "API 密钥含有无效字符。" }
+            when {
+                reuse -> keys.remove(provider.service)
+                trimmed.isNotEmpty() -> keys[provider.service] = vault.encrypt(provider.service.keyId, trimmed)
+                clearKey -> keys.remove(provider.service)
+            }
+            val saved = provider.copy(baseUrl = endpoint, hasKey = provider.service in keys)
+            val providers = (current.state.searchProviders.filterNot { it.service == provider.service } + saved)
+                .sortedBy { it.service.ordinal }
+            current.copy(state = current.state.copy(searchProviders = providers), encryptedSearchKeys = keys)
+        }
+
+    suspend fun searchKey(provider: SearchProvider): String = access { current ->
+        val storedProvider = current.state.searchProviders.firstOrNull { it.service == provider.service }
+        val credential = provider.credentialId(current.state.providers)
+        if (credential == provider.service.keyId) {
+            require(storedProvider?.baseUrl == provider.baseUrl) { "搜索地址已变化，请重新输入密钥。" }
+        }
+        credential?.let { credentialKey(current, it) }.orEmpty()
+    }
+
+    private fun credentialKey(current: StoredState, id: String): String {
+        val service = SearchService.entries.firstOrNull { it.keyId == id }
+        val encrypted = if (service == null) current.encryptedKeys[id] else current.encryptedSearchKeys[service]
+        return encrypted?.let { vault.decrypt(id, it) }.orEmpty()
     }
 
     suspend fun updatePreferences(update: (Preferences) -> Preferences) =
@@ -120,9 +167,7 @@ class CompanionRepository(context: Context) {
     }
 
     suspend fun configuration(deviceId: String): JSONObject = access { current ->
-        configurationPayload(current.state, deviceId) { provider ->
-            current.encryptedKeys[provider]?.let { vault.decrypt(provider, it) }.orEmpty()
-        }
+        configurationPayload(current.state, deviceId) { credentialKey(current, it) }
     }
 
     private suspend fun <T> access(read: (StoredState) -> T): T = withContext(Dispatchers.IO) {
@@ -164,6 +209,15 @@ class CompanionRepository(context: Context) {
                 it.optJSONObject("thinking").toThinkingSettings(models),
             )
         }
+        val searchKeys = mutableMapOf<SearchService, String>()
+        val searchProviders = json.objectArray("searchProviders").mapNotNull {
+            val service = searchService(it.optString("id")) ?: return@mapNotNull null
+            val endpoint = runCatching { normalizeSearchEndpoint(it.optString("baseUrl")) }.getOrNull()
+                ?: return@mapNotNull null
+            val encrypted = it.optString("encryptedKey")
+            if (encrypted.isNotEmpty()) searchKeys[service] = encrypted
+            SearchProvider(service, endpoint, it.optBoolean("enabled"), encrypted.isNotEmpty(), it.optString("reuseProviderId"))
+        }
         val edits = json.objectArray("edits").associate {
             it.getString("id") to HistoryEdit(it.opt("title") as? String, it.optBoolean("deleted"))
         }
@@ -176,8 +230,10 @@ class CompanionRepository(context: Context) {
                 edits = edits,
                 deviceGrants = json.stringArray("deviceGrants").toSet(),
                 lastSync = sync.keys().asSequence().associateWith { sync.getLong(it) },
+                searchProviders = searchProviders,
             ),
             encryptedKeys = keys,
+            encryptedSearchKeys = searchKeys,
         )
     }
 
@@ -189,6 +245,11 @@ class CompanionRepository(context: Context) {
                     .put("models", JSONArray(it.models)).put("enabled", it.enabled)
                     .put("encryptedKey", current.encryptedKeys[it.id])
                     .withThinking(it.thinking, it.models)
+            }))
+            .put("searchProviders", JSONArray(state.searchProviders.map {
+                JSONObject().put("id", it.service.id).put("baseUrl", it.baseUrl)
+                    .put("enabled", it.enabled).put("reuseProviderId", it.reuseProviderId)
+                    .put("encryptedKey", current.encryptedSearchKeys[it.service])
             }))
             .put("preferences", state.preferences.toJson())
             .put("conversations", JSONArray(state.conversations.map { it.toJson() }))

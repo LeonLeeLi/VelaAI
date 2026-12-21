@@ -12,18 +12,22 @@ const phone = {
       const id = 'demo-' + (++serial)
       const config = {
         providers: [
-          { id: 'a', name: '演示提供方', baseUrl: 'https://example.invalid/v1', key: id,
+          { id: 'a', name: '演示提供方', baseUrl: 'https://example.invalid/v1', key: 'demo',
             models: ['gpt-5.2', 'deepseek-flash'],
             thinking: {
               'gpt-5.2': { type: 'openai', effort: 'low' },
               'deepseek-flash': { type: 'deepseek', effort: 'auto' }
             } },
-          { id: 'b', name: '自定义服务', baseUrl: 'https://example.invalid/v1', key: id,
+          { id: 'b', name: '自定义服务', baseUrl: 'https://example.invalid/v1', key: 'demo',
             models: ['example/long-model-name-for-display-validation', 'qwen-plus'],
             thinking: { 'qwen-plus': { type: 'budget', effort: 'auto' } } }
         ],
         providerId: 'a', model: 'gpt-5.2', rounds: 6, maxTokens: 512, thinkingMaxTokens: 4096, temperature: 0.7,
-        phrases: ['为什么天空是蓝色的？', '请举一个例子', '仅返回思考', '测试连接失败', '你好', '翻译成英文：']
+        search: { defaultProvider: 'tavily', maxResults: 5,
+          providers: ['tavily', 'deepseek', 'exa'].map(service => ({
+            id: service, baseUrl: 'https://example.invalid/' + service, key: 'demo'
+          })) },
+        phrases: ['为什么天空是蓝色的？', '请举一个例子', '没有结果', '搜索失败', '分页演示', '仅返回思考', '测试连接失败', '你好', '翻译成英文：']
       }
       const encoded = codec.encode({ kind: 'config', config, edits: [] })
       const n = Math.ceil(encoded.length / 640)
@@ -36,10 +40,20 @@ const phone = {
   }
 }
 
+let count = 0
 let failed = false
 const fetch = {
   fetch(request) {
-    const questions = JSON.parse(request.data).messages
+    const body = JSON.parse(request.data)
+    if (body.query) {
+      const snippet = '蓝光更容易散射。'
+      const hit = { title: '模拟资料', url: 'https://example.invalid/article',
+        content: snippet, highlights: [snippet], summary: snippet }
+      setTimeout(() => request.success({ code: body.query === '搜索失败' ? 429 : 200,
+        data: { results: body.query === '没有结果' ? [] : [hit] } }), 1300)
+      return
+    }
+    const questions = body.messages
     const last = questions[questions.length - 1].content
     let content = '你好！有什么想了解的？'
     if (last.indexOf('天空') !== -1) {
@@ -47,6 +61,8 @@ const fetch = {
     } else if (last.indexOf('例子') !== -1) {
       content = '傍晚的晚霞就是一个例子。阳光斜着穿过大气，抵达你眼睛的光偏向红色。'
     }
+    if (last.indexOf('分页演示') !== -1) content = Array(33).join('这是用于检查圆屏长答案分页的模拟文字。🌇')
+    content += '（演示 ' + (++count) + '）'
     setTimeout(() => {
       if (!failed && last.indexOf('连接失败') !== -1) {
         failed = true

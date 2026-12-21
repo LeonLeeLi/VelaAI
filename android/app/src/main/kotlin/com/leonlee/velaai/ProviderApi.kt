@@ -34,6 +34,13 @@ object ProviderApi {
         check(response.optJSONArray("choices")?.length() ?: 0 > 0) { "服务返回了空的模型响应。" }
     }
 
+    internal suspend fun testSearch(service: SearchService, endpoint: String, key: String) {
+        require(key.isNotBlank()) { "请输入 API 密钥。" }
+        val payload = searchTestPayload(service)
+        val response = request(normalizeSearchEndpoint(endpoint), "", key, payload, readTimeout = 20_000, search = service)
+        check(response.optJSONArray("results") != null) { "服务未返回有效的搜索结果结构。" }
+    }
+
     private suspend fun request(
         baseUrl: String,
         path: String,
@@ -41,6 +48,7 @@ object ProviderApi {
         body: JSONObject? = null,
         readTimeout: Int = 18_000,
         explicitEffort: Boolean = false,
+        search: SearchService? = null,
     ): JSONObject =
         withContext(Dispatchers.IO) {
             val endpoint = normalizeBaseUrl(baseUrl) + path
@@ -52,7 +60,8 @@ object ProviderApi {
                 connection.instanceFollowRedirects = false
                 connection.useCaches = false
                 connection.setRequestProperty("Accept", "application/json")
-                if (key.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer $key")
+                if (search == SearchService.EXA) connection.setRequestProperty("x-api-key", key)
+                else if (key.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer $key")
                 if (body != null) {
                     connection.requestMethod = "POST"
                     connection.doOutput = true
@@ -87,4 +96,15 @@ object ProviderApi {
                 connection.disconnect()
             }
         }
+}
+
+internal fun searchTestPayload(service: SearchService): JSONObject {
+    val payload = JSONObject().put("query", "Xiaomi Vela 官方文档")
+    return when (service) {
+        SearchService.TAVILY -> payload.put("max_results", 1).put("search_depth", "basic")
+            .put("include_raw_content", false).put("include_answer", false)
+        SearchService.DEEPSEEK -> payload.put("count", 1).put("need_content", false)
+        SearchService.EXA -> payload.put("numResults", 1).put("type", "auto")
+            .put("contents", JSONObject().put("highlights", JSONObject().put("maxCharacters", 800)))
+    }
 }

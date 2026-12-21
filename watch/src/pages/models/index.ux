@@ -4,7 +4,22 @@
       <div class="back"><image class="arrow" src="/common/art/back.png"></image></div>
       <text class="heading">{{heading}}</text><div class="spacer"></div>
     </div>
-    <scroll class="list" scroll-y="true" if="{{choosing}}">
+    <scroll class="list" scroll-y="true" if="{{choosingSearch}}">
+      <div class="row control" @click="toggleSearch" style="background-color: {{searchColor}}">
+        <text class="control-name">联网搜索</text>
+        <text class="current">{{searchLabel}}</text>
+      </div>
+      <div class="row search-provider" for="{{searchRows}}" @click="chooseSearch($idx)" style="background-color: {{$item.color}}">
+        <text class="search-provider-name">{{$item.name}}</text>
+        <image class="tick" if="{{$item.chosen}}" src="/common/art/check.png"></image>
+        <div class="placeholder" else></div>
+      </div>
+      <text class="caption search-empty" if="{{!searchRows.length}}">请先在手机配置搜索服务</text>
+      <div class="action" if="{{!searchRows.length}}" @click="sync"><text class="action-text">从手机同步</text></div>
+      <text class="caption search-empty" if="{{requested && !searchRows.length}}">{{status}}</text>
+      <div class="tail"></div>
+    </scroll>
+    <scroll class="list" scroll-y="true" elif="{{choosing}}">
       <div class="row level" for="{{levels}}" @click="chooseLevel($idx)" style="background-color: {{$item.color}}">
         <text class="level-name">{{$item.label}}</text>
         <text class="origin">{{$item.origin}}</text>
@@ -19,6 +34,11 @@
         <text class="current">{{effort}}</text>
         <image class="tick" src="/common/art/next.png"></image>
       </div>
+      <div class="row control" @click="openSearch">
+        <text class="control-name">联网搜索</text>
+        <text class="current">{{searchLabel}}</text>
+        <image class="tick" src="/common/art/next.png"></image>
+      </div>
       <div class="row option" for="{{rows}}" @click="choose($idx)" style="background-color: {{$item.color}}">
         <div class="details">
           <text class="provider">{{$item.name}}</text>
@@ -29,10 +49,12 @@
       <div class="tail"></div>
     </scroll>
     <div class="empty" else>
-      <image class="badge" src="/common/art/phone.png"></image>
-      <text class="title">还没有可用模型</text>
+      <text class="title no-model">暂无可用模型</text>
       <text class="description">{{status}}</text>
       <div class="action" @click="sync"><text class="action-text">从手机同步</text></div>
+      <div class="action empty-search" @click="openSearch">
+        <text class="search-link">联网搜索 · {{searchLabel}}</text>
+      </div>
     </div>
   </div>
 </template>
@@ -40,8 +62,16 @@
 import ui from '../../common/ui.js'
 export default {
   private: { rows: [], status: '', requested: false, heading: '选择模型',
-    choosing: false, levels: [], effort: '', selectedId: '', selectedModel: '' },
-  onShow() { ui.show(this) },
+    choosing: false, levels: [], effort: '', selectedId: '', selectedModel: '',
+    choosingSearch: false, searchRows: [], searchLabel: '关闭', searchColor: '#21242a' },
+  onShow() {
+    const app = this.$app.$def
+    if (app.openSearchSettings) {
+      app.openSearchSettings = false
+      this.openSearch()
+    }
+    ui.show(this)
+  },
   onHide() { ui.hide(this) },
   renderState(core) {
     const config = core.config
@@ -50,7 +80,13 @@ export default {
         options.efforts.length < 2) this.choosing = false
     this.selectedId = config.providerId
     this.selectedModel = config.model
-    this.heading = this.choosing ? '思考程度' : '选择模型'
+    this.heading = this.choosingSearch ? '联网搜索' : this.choosing ? '思考程度' : '选择模型'
+    this.searchLabel = core.searchEnabled ? '开启' : '关闭'
+    this.searchColor = core.searchEnabled ? '#123764' : '#21242a'
+    this.searchRows = config.search.providers.map(provider => {
+      const chosen = provider.id === core.searchId
+      return { id: provider.id, name: provider.name, chosen, color: chosen ? '#123764' : '#21242a' }
+    })
     this.effort = ui.effortLabel(options.effort)
     this.levels = options.efforts.map(value => {
       const chosen = value === options.effort
@@ -65,11 +101,23 @@ export default {
       })
     })
     this.rows = rows
-    this.status = this.requested ? core.status : '请在手机 VelaAI 中添加并启用提供方'
+    this.status = this.requested ? core.status : '请在手机添加并启用提供方'
   },
   openLevels() {
     this.choosing = true
     this.heading = '思考程度'
+  },
+  openSearch() {
+    this.choosing = false
+    this.choosingSearch = true
+    this.heading = '联网搜索'
+  },
+  toggleSearch() {
+    if (this.searchRows.length) this.$app.$def.core.toggleSearch()
+  },
+  chooseSearch(index) {
+    const row = this.searchRows[index]
+    if (row) this.$app.$def.core.selectSearch(row.id)
   },
   chooseLevel(index) {
     const level = this.levels[index]
@@ -86,11 +134,12 @@ export default {
     this.requested = true
     const core = this.$app.$def.core
     core.sync()
-    this.status = core.status === '等待手机连接' ? '请保持蓝牙连接并打开手机端 VelaAI' : core.status
+    this.status = core.status === '等待手机连接' ? '请连接蓝牙并打开手机应用' : core.status
   },
   back() {
-    if (this.choosing) {
+    if (this.choosing || this.choosingSearch) {
       this.choosing = false
+      this.choosingSearch = false
       this.heading = '选择模型'
     } else ui.back()
   }
@@ -111,4 +160,12 @@ export default {
 .provider { width: 258px; font-size: 21px; color: #9cbee6; lines: 1; text-overflow: ellipsis; }
 .model { width: 266px; font-size: 25px; margin-top: 4px; color: #ffffff; lines: 1; text-overflow: ellipsis; }
 .tick { width: 32px; height: 32px; }
+.search-empty { width: 300px; height: 62px; margin-top: 10px; }
+.search-provider { width: 312px; height: 65px; }
+.search-provider-name { width: 215px; color: #f4f5fa; font-size: 26px; }
+.empty { height: 332px; }
+.no-model { width: 280px; text-align: center; }
+.description { margin-bottom: 16px; height: 64px; }
+.empty-search { height: 62px; margin-top: 12px; background-color: #172c42; }
+.search-link { color: #bad9ff; font-size: 24px; }
 </style>

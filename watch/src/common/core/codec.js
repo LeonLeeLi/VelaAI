@@ -1,6 +1,6 @@
 var ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
-function encode(payload) {
+function encode(payload, maxBytes) {
   // 旧版 JavaScript 引擎可能在 JSON 字符串中留下未配对的代理字符。
   var json = JSON.stringify(payload).replace(/[\ud800-\udfff]/g, function (unit, index, text) {
     var code = unit.charCodeAt(0)
@@ -10,6 +10,15 @@ function encode(payload) {
     if (code >= 0xdc00 && previous >= 0xd800 && previous <= 0xdbff) return unit
     return '\\u' + code.toString(16)
   })
+  // Base64 分片有固定上限，先计数字节，避免为超大记录生成多倍长的中间字符串。
+  if (maxBytes && json.length > maxBytes / 3) {
+    var bytes = 0
+    for (var j = 0; j < json.length; j++) {
+      var code = json.charCodeAt(j)
+      bytes += code < 128 ? 1 : code < 2048 ? 2 : code >= 0xd800 && code <= 0xdfff ? 2 : 3
+      if (bytes > maxBytes) return null
+    }
+  }
   var uri = encodeURIComponent(json)
   var result = ''
   var block = 0
