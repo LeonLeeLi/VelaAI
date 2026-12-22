@@ -15,7 +15,7 @@
         <image class="icon" src="/common/art/delete.png"></image>
         <text class="title danger">清除本地密钥</text>
       </div>
-      <text class="caption version">VelaAI · 1.0.0</text>
+      <text class="caption version">VelaAI · {{version}}</text>
     </div>
     <div class="empty" else>
       <text class="title">清除手表密钥？</text>
@@ -28,9 +28,10 @@
   </div>
 </template>
 <script>
+import manifest from '../../manifest.json'
 import ui from '../../common/ui.js'
 export default {
-  private: { network: '', status: '', confirm: false },
+  private: { version: manifest.versionName, network: '', status: '', confirm: false },
   onShow() { ui.show(this) },
   onHide() { ui.hide(this) },
   renderState(core) {

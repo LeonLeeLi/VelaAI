@@ -14,7 +14,8 @@ function setup(name = 'chat') {
   ]
   const core = {
     activeId: 'first', pendingId: '', busy: false, progress: '', error: '',
-    searchEnabled: false, searchId: 'exa',
+    searchEnabled: false, searchId: 'exa', searchMode: 'smart',
+    selectSearchMode(mode) { this.searchMode = mode },
     config: { model: '模型', providers: [], search: { providers: services } },
     chats: [{ id: 'first', messages: [{ role: 'user', content: '问题' }] }],
     thinkingOptions: () => ({ efforts: [] }),
@@ -121,6 +122,12 @@ test('模型页面允许切换搜索服务，展示状态时不读取密钥', ()
   assert.equal(app.openSearchSettings, false)
   assert.equal(page.searchRows.find(row => row.chosen).name, 'Exa')
   assert.doesNotMatch(JSON.stringify(page.searchRows), /key|密钥/)
+  page.directMode()
+  page.renderState(core)
+  assert.match(page.modeHint, /原文/)
+  page.smartMode()
+  page.renderState(core)
+  assert.match(page.modeHint, /上文/)
   page.chooseSearch(1)
   assert.deepEqual(calls, ['tavily'])
   page.toggleSearch()

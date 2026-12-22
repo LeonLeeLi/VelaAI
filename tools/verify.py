@@ -10,7 +10,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = 'com.leonlee.velaai'
-VERSION = '1.1.0'
+VERSION = '1.1.1'
 WATCH = ROOT / f'watch/dist/{PACKAGE}.debug.{VERSION}.rpk'
 PHONE = ROOT / 'android/app/build/outputs/apk/debug/app-debug.apk'
 SDK = Path(os.getenv('ANDROID_HOME') or os.getenv('ANDROID_SDK_ROOT') or Path.home() / 'Android/Sdk')
@@ -33,6 +33,10 @@ def verify():
         require(manifest['package'] == PACKAGE and manifest['versionName'] == VERSION, '手表包名或版本不匹配')
         source = json.loads((ROOT / 'watch/src/manifest.json').read_text(encoding='utf-8'))
         require(manifest['versionCode'] == source['versionCode'], '手表构建号与源码不一致')
+        settings = bundle.read('pages/settings/index.js').decode('utf-8')
+        require(manifest['versionName'] in settings and 'versionName' in settings and
+                not re.search(r'VelaAI\s*·\s*\d+\.\d+\.\d+', settings),
+                '手表设置页必须使用清单中的版本号')
         require(bundle.testzip() is None, '手表资源损坏')
         require('preview.js' not in bundle.namelist(), '误打包预览资源')
         for name in bundle.namelist():

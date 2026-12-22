@@ -9,6 +9,11 @@
         <text class="control-name">联网搜索</text>
         <text class="current">{{searchLabel}}</text>
       </div>
+      <div class="modes" if="{{searchRows.length}}">
+        <div class="mode" style="background-color: {{smartColor}}" @click="smartMode"><text class="mode-label">智能</text></div>
+        <div class="mode" style="background-color: {{directColor}}" @click="directMode"><text class="mode-label">原文</text></div>
+      </div>
+      <text class="caption mode-hint" if="{{searchRows.length}}">{{modeHint}}</text>
       <div class="row search-provider" for="{{searchRows}}" @click="chooseSearch($idx)" style="background-color: {{$item.color}}">
         <text class="search-provider-name">{{$item.name}}</text>
         <image class="tick" if="{{$item.chosen}}" src="/common/art/check.png"></image>
@@ -63,6 +68,7 @@ import ui from '../../common/ui.js'
 export default {
   private: { rows: [], status: '', requested: false, heading: '选择模型',
     choosing: false, levels: [], effort: '', selectedId: '', selectedModel: '',
+    smartColor: '', directColor: '', modeHint: '',
     choosingSearch: false, searchRows: [], searchLabel: '关闭', searchColor: '#21242a' },
   onShow() {
     const app = this.$app.$def
@@ -81,7 +87,11 @@ export default {
     this.selectedId = config.providerId
     this.selectedModel = config.model
     this.heading = this.choosingSearch ? '联网搜索' : this.choosing ? '思考程度' : '选择模型'
-    this.searchLabel = core.searchEnabled ? '开启' : '关闭'
+    const smart = core.searchMode === 'smart'
+    this.smartColor = smart ? '#2476f5' : '#21242a'
+    this.directColor = smart ? '#21242a' : '#2476f5'
+    this.modeHint = smart ? '按需搜索，关键词可含上文主题' : '每次都搜索当前问题原文'
+    this.searchLabel = core.searchEnabled ? (smart ? '智能' : '原文') : '关闭'
     this.searchColor = core.searchEnabled ? '#123764' : '#21242a'
     this.searchRows = config.search.providers.map(provider => {
       const chosen = provider.id === core.searchId
@@ -115,6 +125,8 @@ export default {
   toggleSearch() {
     if (this.searchRows.length) this.$app.$def.core.toggleSearch()
   },
+  smartMode() { this.$app.$def.core.selectSearchMode('smart') },
+  directMode() { this.$app.$def.core.selectSearchMode('direct') },
   chooseSearch(index) {
     const row = this.searchRows[index]
     if (row) this.$app.$def.core.selectSearch(row.id)
@@ -161,6 +173,10 @@ export default {
 .model { width: 266px; font-size: 25px; margin-top: 4px; color: #ffffff; lines: 1; text-overflow: ellipsis; }
 .tick { width: 32px; height: 32px; }
 .search-empty { width: 300px; height: 62px; margin-top: 10px; }
+.modes { width: 312px; height: 58px; flex-shrink: 0; justify-content: space-between; }
+.mode { width: 151px; height: 58px; border-radius: 29px; align-items: center; justify-content: center; }
+.mode-label { color: #ffffff; font-size: 25px; }
+.mode-hint { width: 328px; margin-top: 8px; margin-bottom: 12px; flex-shrink: 0; }
 .search-provider { width: 312px; height: 65px; }
 .search-provider-name { width: 215px; color: #f4f5fa; font-size: 26px; }
 .empty { height: 332px; }

@@ -1,3 +1,4 @@
+import smartSearch from '../search/agent.js'
 import search from '../search/index.js'
 import client from './client.js'
 import state from './state.js'
@@ -91,6 +92,8 @@ function createCore(options) {
     pendingId: '',
     progress: '',
     searchEnabled: false,
+    searchMode: 'smart',
+    selectSearchMode: selectSearchMode,
     searchId: '',
     toggleSearch: toggleSearch,
     selectSearch: selectSearch,
@@ -185,6 +188,10 @@ function createCore(options) {
         var saved = serviceFor(core.config, configRecord.searchId)
         core.searchId = saved ? saved.id : core.config.search.defaultProvider
         core.searchEnabled = Boolean(saved && configRecord.searchEnabled === true)
+        // 升级前已开启原文搜索时，保留既有的对外发送范围。
+        if (configRecord.searchMode === 'direct' || (!configRecord.searchMode && core.searchEnabled)) {
+          core.searchMode = 'direct'
+        }
         if (Array.isArray(configRecord.effortOverrides)) {
           effortOverrides = validOverrides(configRecord.effortOverrides, core.config)
         }
@@ -220,6 +227,7 @@ function createCore(options) {
       config: core.config,
       searchId: core.searchId,
       searchEnabled: core.searchEnabled,
+      searchMode: core.searchMode,
       effortOverrides: effortOverrides,
       keysCleared: keysCleared,
       phoneProviderId: phoneProviderId,
@@ -307,6 +315,13 @@ function createCore(options) {
       return
     }
     core.searchEnabled = !core.searchEnabled
+    saveConfig()
+    notify()
+  }
+
+  function selectSearchMode(mode) {
+    if (!core.ready || disposed || (mode !== 'smart' && mode !== 'direct')) return
+    core.searchMode = mode
     saveConfig()
     notify()
   }
@@ -493,6 +508,7 @@ function createCore(options) {
     var config = core.config
     var messages = replacing ? chat.messages.slice(0, -1) : chat.messages
     var service = core.searchEnabled ? serviceFor(config, core.searchId) : null
+    var smart = service && core.searchMode === 'smart'
     var requestConfig = {
       providerId: provider.id, model: config.model, rounds: config.rounds, temperature: config.temperature,
       maxTokens: config.maxTokens, thinkingMaxTokens: config.thinkingMaxTokens,
@@ -503,7 +519,7 @@ function createCore(options) {
     pendingRequest = job
     core.pendingId = job.id
     core.busy = true
-    core.progress = service ? '正在联网搜索…' : '正在思考…'
+    core.progress = smart ? '正在判断是否需要搜索…' : service ? '正在联网搜索…' : '正在思考…'
     core.error = ''
     if (saveBeforeRequest) saveHistory()
     notify()
@@ -545,6 +561,17 @@ function createCore(options) {
     if (disposed || pendingRequest !== job) return
     if (core.networkType === 'none') return complete('手表没有网络连接，请连接后重试')
     if (!service) return askModel()
+    if (smart) {
+      var abort = smartSearch(options.fetch, provider, requestConfig, messages, service, config.search.maxResults,
+        function (progress) {
+          if (disposed || pendingRequest !== job || core.progress === progress) return
+          core.progress = progress
+          notify()
+        }, complete)
+      if (pendingRequest === job) job.cancel = abort
+      else abort()
+      return
+    }
     var stop = search.request(options.fetch, service, messages[messages.length - 1].content,
       config.search.maxResults, askModel)
     // 同步返回搜索结果时，模型请求可能已接管取消操作。

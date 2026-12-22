@@ -55,6 +55,16 @@ const fetch = {
     }
     const questions = body.messages
     const last = questions[questions.length - 1].content
+    if (body.tools && !request.data.includes('蓝光更容易散射。') &&
+        (last === '为什么天空是蓝色的？' || last === '搜索失败' || last === '没有结果')) {
+      const query = last === '为什么天空是蓝色的？' ? '蓝天 瑞利散射' : last
+      setTimeout(() => request.success({ code: 200, data: { choices: [{
+        finish_reason: 'tool_calls', message: { role: 'assistant', content: null, tool_calls: [{
+          id: 'lookup', type: 'function', function: { name: 'search_web', arguments: JSON.stringify({ query }) }
+        }] }
+      }] } }), 800)
+      return
+    }
     let content = '你好！有什么想了解的？'
     if (last.indexOf('天空') !== -1) {
       content = '阳光穿过大气时，空气分子更容易把波长较短的蓝光散射到各个方向。\n\n所以，即使没有直视太阳，我们也能从四面八方看到蓝光。这个现象叫**瑞利散射**。\n\n日落时，阳光穿过更厚的大气，蓝光大多已经散射掉，剩下的红光和橙光就格外显眼。'

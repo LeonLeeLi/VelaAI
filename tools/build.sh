@@ -9,6 +9,6 @@ node --test tests/*.test.cjs
 (cd android && ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug)
 python3 tools/verify.py
 mkdir -p artifacts
-cp watch/dist/com.leonlee.velaai.debug.1.1.0.rpk artifacts/VelaAI-1.1.0-watch.rpk
-cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/VelaAI-1.1.0-android.apk
-(cd artifacts && sha256sum VelaAI-1.1.0-watch.rpk VelaAI-1.1.0-android.apk > SHA256SUMS)
+cp watch/dist/com.leonlee.velaai.debug.1.1.1.rpk artifacts/VelaAI-1.1.1-watch.rpk
+cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/VelaAI-1.1.1-android.apk
+(cd artifacts && sha256sum VelaAI-1.1.1-watch.rpk VelaAI-1.1.1-android.apk > SHA256SUMS)

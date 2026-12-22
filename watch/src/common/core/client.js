@@ -37,7 +37,23 @@ function statusError(code, explicitEffort) {
   return code >= 400 && code < 500 ? '模型服务拒绝了请求（' + code + '）' : '无法访问模型服务，请检查网络后重试'
 }
 
-function request(fetch, provider, config, messages, finish) {
+function toolError(code, data) {
+  if (code !== 400 && code !== 422 && code !== 501) return ''
+  try {
+    var response = typeof data === 'string' ? JSON.parse(data) : data
+    var error = response && response.error
+    var param = error && error.param
+    var message = error && error.message
+    if ((typeof param === 'string' && /^(tools|tool_choice)(?:[.\[]|$)/.test(param)) ||
+        (typeof message === 'string' && /\b(tools?|tool_choice|function calling)\b/i.test(message) &&
+         /unsupported|not (?:supported|allowed|available)|does not support|unknown|unrecognized|不支持/i.test(message))) {
+      return '模型不支持搜索工具，请在手表联网设置中切换为原文模式'
+    }
+  } catch (error) { /* 使用通常的状态提示。 */ }
+  return ''
+}
+
+function request(fetch, provider, config, messages, finish, searchTool) {
   var url = endpoint(provider.baseUrl)
   if (!url) {
     finish('请在手机端配置有效的 HTTPS 服务地址')
@@ -58,11 +74,21 @@ function request(fetch, provider, config, messages, finish) {
     temperature: config.temperature,
     stream: false
   }
-  if (config.searchContext) {
+  if (config.searchContext || config.searchQueries) {
     var last = body.messages[body.messages.length - 1]
-    last.content = '当前问题：\n' + last.content + '\n\n未经核验的搜索摘要（JSON）：\n' + config.searchContext
+    last.content = '当前问题：\n' + last.content
+    if (config.searchQueries) last.content += '\n\n已使用的关键词（JSON）：' + JSON.stringify(config.searchQueries)
+    if (config.searchContext) last.content += '\n\n未经核验的搜索摘要（JSON）：\n' + config.searchContext
   }
   var effort = thinking.requestSettings(provider, config, body)
+  if (searchTool) {
+    body.tools = [searchTool.definition]
+    if (body.messages[0].role === 'system' || body.messages[0].role === 'developer') {
+      body.messages[0].content += '\n' + searchTool.instruction
+    } else {
+      body.messages.unshift({ role: 'system', content: searchTool.instruction })
+    }
+  }
   var pending = true
   var timeout = effort.enabled || effort.maxOutput > 8192 ? THINKING_TIMEOUT : REQUEST_TIMEOUT
   var timer = setTimeout(function () { complete('请求超时，请重试') }, timeout)
@@ -70,10 +96,11 @@ function request(fetch, provider, config, messages, finish) {
     pending = false
     clearTimeout(timer)
   }
-  function complete(error, content, truncated) {
+  function complete(error, content, truncated, calls) {
     if (!pending) return
     cancel()
-    if (truncated) finish(error, content, true)
+    if (calls) finish(error, content, false, calls)
+    else if (truncated) finish(error, content, true)
     else finish(error, content)
   }
   try {
@@ -91,20 +118,27 @@ function request(fetch, provider, config, messages, finish) {
         if (!pending) return
         var code = Number(response && response.code)
         if (!(code >= 200 && code < 300)) {
-          complete(statusError(code, effort.explicit))
+          complete((searchTool && toolError(code, response && response.data)) || statusError(code, effort.explicit))
           return
         }
         try {
           var data = typeof response.data === 'string' ? JSON.parse(response.data) : response.data
           var choice = data && data.choices && data.choices[0]
-          var content = thinking.answer(choice && choice.message)
+          var message = choice && choice.message
+          if (searchTool && message && Array.isArray(message.tool_calls) && message.tool_calls.length) {
+            complete('', '', false, message.tool_calls)
+            return
+          }
+          var content = thinking.answer(message)
           if (content.trim()) complete('', content, choice.finish_reason === 'length')
           else complete('未收到最终答案，请降低思考程度或提高令牌上限')
         } catch (error) {
           complete('模型返回的内容无法读取，请重试')
         }
       },
-      fail: function (data, code) { complete(statusError(Number(code), effort.explicit)) }
+      fail: function (data, code) {
+        complete((searchTool && toolError(Number(code), data)) || statusError(Number(code), effort.explicit))
+      }
     })
   } catch (error) {
     complete('无法访问模型服务，请检查网络后重试')

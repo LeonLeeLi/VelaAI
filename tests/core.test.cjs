@@ -633,6 +633,7 @@ test('重新生成使用新选择和同一问题，失败或取消保留旧答�
   core.send('当前问题')
   answer(sent.shift(), '原答')
   const before = core.chats[0]
+  core.selectSearchMode('direct')
   core.toggleSearch()
   core.regenerate()
   assert.equal(core.pendingId, before.id)
@@ -681,6 +682,7 @@ test('搜索失败时停止，关闭联网重试复用问题，模型迟到回�
   const sent = []
   const core = createCore({ ...memory(withSearch), fetch: { fetch(req) { sent.push(req) } } })
   core.init()
+  core.selectSearchMode('direct')
   core.toggleSearch()
   core.send('查询')
   sent.shift().success({ code: 429 })
@@ -717,4 +719,56 @@ test('超出蓝牙单次载荷的会话保留待同步标记，其他会话继�
   assert.equal(remote.payloads[0].chats[0].id, 'normal')
   assert.deepEqual(JSON.parse(store.files.get('internal://files/velaai-history-1.json')).dirty, ['big'])
   core.destroy()
+})
+
+test('智能搜索的追问按启动时的选择执行，关键词、摘要和推理不写入历史', async () => {
+  const [createCore] = await modules
+  const store = memory(withSearch)
+  const sent = []
+  const core = createCore({ ...store, fetch: { fetch(req) { sent.push(req) } } })
+  core.init()
+  core.toggleSearch()
+  core.send('杭州天气怎么样')
+  assert.equal(JSON.parse(sent[0].data).tools[0].function.name, 'search_web')
+  answer(sent.shift(), '晴')
+  core.send('明天呢')
+  const first = sent.shift()
+  assert.match(first.data, /杭州/)
+  core.selectSearch('exa')
+  core.selectSearchMode('direct')
+  first.success({ code: 200, data: { choices: [{ message: { reasoning_content: '不保存的分析', tool_calls: [
+    { type: 'function', function: { name: 'search_web', arguments: JSON.stringify({ query: '杭州 明日天气' }) } }
+  ] } }] } })
+  const lookup = sent.shift()
+  assert.match(lookup.url, /tavily/)
+  assert.equal(JSON.parse(lookup.data).query, '杭州 明日天气')
+  searchHit(lookup)
+  const final = sent.shift()
+  assert.match(final.data, /当次检索摘要/)
+  assert.doesNotMatch(final.data, /不保存的分析/)
+  answer(final, '有雨')
+  assert.deepEqual(core.chats[0].messages.map(m => m.content), ['杭州天气怎么样', '晴', '明天呢', '有雨'])
+  assert.doesNotMatch([...store.files.values()].join(''), /杭州 明日天气|当次检索摘要|不保存的分析/)
+  core.destroy()
+  const next = createCore(store)
+  next.init()
+  assert.equal(next.searchMode, 'direct')
+  next.destroy()
+})
+
+test('旧版已开启联网的用户保留原文模式，手动选择智能后重启生效', async () => {
+  const [createCore] = await modules
+  const store = memory(withSearch)
+  const key = 'velaai.config.v1'
+  store.values.set(key, JSON.stringify({ ...JSON.parse(store.values.get(key)), searchId: 'exa', searchEnabled: true }))
+  const old = createCore(store)
+  old.init()
+  assert.equal(old.searchMode, 'direct')
+  old.selectSearchMode('smart')
+  old.destroy()
+  const next = createCore(store)
+  next.init()
+  assert.equal(next.searchMode, 'smart')
+  assert.equal(next.searchEnabled, true)
+  next.destroy()
 })

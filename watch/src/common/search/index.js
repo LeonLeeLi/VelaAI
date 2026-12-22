@@ -3,6 +3,7 @@ import searchContext, { clip } from './context.js'
 
 var SEARCH_TIMEOUT = 20000
 var RESPONSE_LIMIT = 256 * 1024
+var NO_RESULTS = '没有可用的搜索结果，请调整问题或关闭联网后重试'
 
 function count(value) {
   return typeof value === 'number' && value >= 1 && value <= 10 && Math.floor(value) === value ? value : 5
@@ -111,7 +112,7 @@ function request(fetch, service, query, maxResults, finish) {
           return
         }
         if (context) complete('', context)
-        else complete('没有可用的搜索结果，请调整问题或关闭联网后重试')
+        else complete(NO_RESULTS)
       },
       fail: function (data, code) { complete(statusError(Number(code))) }
     })
@@ -121,4 +122,4 @@ function request(fetch, service, query, maxResults, finish) {
   return cancel
 }
 
-export default { request: request, normalize: normalize }
+export default { request: request, normalize: normalize, noResults: NO_RESULTS }

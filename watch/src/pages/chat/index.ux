@@ -93,7 +93,7 @@ export default {
     this.effort = options.efforts.length > 1 ? ui.effortLabel(options.effort) : ''
     this.modelWidth = this.effort ? (this.effort.length === 1 ? 141 : 117) : 186
     this.hint = core.config.model ? '输入消息或使用快捷短语' : '从手机同步模型'
-    this.searchLabel = core.searchEnabled ? '联网开' : '联网'
+    this.searchLabel = core.searchEnabled ? (core.searchMode === 'smart' ? '智能' : '原文') : '联网'
     this.searchColor = core.searchEnabled ? '#2476f5' : '#272b32'
     this.draft = session.draft
     const chat = core.chats.find(item => item.id === core.activeId)

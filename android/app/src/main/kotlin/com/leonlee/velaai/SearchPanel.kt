@@ -187,7 +187,7 @@ private fun SearchProviderDialog(
                 if (status.isNotEmpty()) {
                     if (failed) Text(status, color = MaterialTheme.colorScheme.error) else Caption(status)
                 }
-                Caption("已启用服务的密钥会同步到已授权手表。联网时，手表向选中的服务发送当前问题。")
+                Caption("已启用服务的密钥会同步到已授权手表。智能模式按需发送关键词，可能包含上文主题。原文模式发送当前问题。")
             }
         },
         confirmButton = { Button(enabled = !busy, onClick = { operation {

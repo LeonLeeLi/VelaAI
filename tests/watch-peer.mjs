@@ -20,7 +20,7 @@ const core = createCore({
   fetch: {
     fetch(req) {
       if (search && req.url === 'https://api.tavily.com/search') {
-        assert.equal(JSON.parse(req.data).query, question)
+        assert.equal(JSON.parse(req.data).query, '腕上问答')
         assert.ok(req.header.Authorization.startsWith('Bearer '))
         req.success({ code: 200, data: { results: [{ url: 'https://example.invalid/', content: '测试摘要' }] } })
         return
@@ -28,7 +28,18 @@ const core = createCore({
       assert.equal(req.url, 'https://models.example.invalid/v1/chat/completions')
       const body = JSON.parse(req.data)
       assert.equal(body.model, 'demo')
+      if (search && body.tools && !req.data.includes('测试摘要')) {
+        assert.equal(body.tools[0].function.name, 'search_web')
+        req.success({ code: 200, data: { choices: [{ finish_reason: 'tool_calls', message: {
+          role: 'assistant', content: null, reasoning_content: '模拟推理字段',
+          tool_calls: [{ id: 'call_search', type: 'function', function: {
+            name: 'search_web', arguments: JSON.stringify({ query: '腕上问答' })
+          } }]
+        } }] } })
+        return
+      }
       if (search) {
+        assert.ok(!req.data.includes('模拟推理字段'))
         assert.ok(body.messages.at(-1).content.includes(question))
         assert.ok(body.messages.at(-1).content.includes('测试摘要'))
       } else assert.equal(body.messages.at(-1).content, question)

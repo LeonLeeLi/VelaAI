@@ -8,7 +8,8 @@ function buildRequest(config, query, limit) {
 function parseResults(response) {
   if (!response || !Array.isArray(response.results)) return []
   return response.results.filter(Boolean).map(function (item) {
-    return { title: item.title, url: item.url, snippet: item.summary || item.snippet, publishedAt: item.date }
+    var summary = typeof item.summary === 'string' ? item.summary.trim() : ''
+    return { title: item.title, url: item.url, snippet: summary || item.snippet, publishedAt: item.date }
   })
 }
 
